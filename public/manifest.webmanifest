@@ -1,0 +1,17 @@
+{
+  "name": "リアルタイム時刻表＆乗車ナビ",
+  "short_name": "RT時刻表",
+  "description": "現在時刻に連動した次の列車候補・号車案内・リアルタイム駅間位置表示",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
