@@ -457,7 +457,7 @@ export const App: React.FC = () => {
         onBackToHome={() => setBoardedCandidate(null)}
       />
 
-      <main className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:px-5 sm:py-5">
+      <main className="mx-auto max-w-6xl space-y-2.5 px-2.5 py-2.5 sm:space-y-4 sm:px-5 sm:py-5">
         {/* ODPT運行支障アラート（存在する場合のみ表示） */}
         {activeAlerts.length > 0 && (
           <div className="space-y-1.5 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
@@ -501,21 +501,21 @@ export const App: React.FC = () => {
             {/* 候補一覧画面の中央上部 現在時刻表示 */}
             <div className="flex justify-center">
               <div
-                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-1.5 ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 sm:gap-2 sm:px-4 sm:py-1.5 ${
                   isSimulating
                     ? 'border-amber-500/50 bg-amber-500/10'
                     : 'border-sky-500/40 bg-sky-500/10'
                 }`}
               >
                 <Clock
-                  className={`h-4 w-4 shrink-0 ${
+                  className={`h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 ${
                     isSimulating
                       ? 'text-amber-600 dark:text-amber-400'
                       : 'text-sky-600 dark:text-sky-400'
                   }`}
                 />
                 <span
-                  className={`text-[11px] font-bold ${
+                  className={`text-[10px] font-bold sm:text-[11px] ${
                     isSimulating
                       ? 'text-amber-700 dark:text-amber-300'
                       : 'text-sky-700 dark:text-sky-300'
@@ -523,7 +523,7 @@ export const App: React.FC = () => {
                 >
                   現在時刻
                 </span>
-                <span className="font-mono text-xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                <span className="font-mono text-lg font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-white sm:text-2xl">
                   {formatTimeHMS(currentSec)}
                 </span>
                 {isSimulating && (

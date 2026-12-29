@@ -31,13 +31,17 @@ const LeafletLiveMapInner: React.FC<LeafletLiveMapInnerProps> = ({
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const trainMarkerRef = useRef<L.Marker | null>(null);
+  const timelineRef = useRef<TimelineStationEntry[]>(timeline);
   const [followMode, setFollowMode] = useState(false);
 
-  // Leaflet マップ初期化
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+  timelineRef.current = timeline;
 
-    const map = L.map(containerRef.current, {
+  // Leaflet マップ初期化＋ResizeObserver（モバイルタブ切替時のサイズ再計算）
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current) return;
+
+    const map = L.map(el, {
       zoomControl: true,
       attributionControl: true,
       scrollWheelZoom: true,
@@ -55,7 +59,30 @@ const LeafletLiveMapInner: React.FC<LeafletLiveMapInnerProps> = ({
     layerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
+    let wasZero = el.clientWidth === 0 || el.clientHeight === 0;
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            const w = el.clientWidth;
+            const h = el.clientHeight;
+            if (w > 0 && h > 0) {
+              map.invalidateSize({ animate: false });
+              if (wasZero && timelineRef.current.length > 0) {
+                const bounds = L.latLngBounds(
+                  timelineRef.current.map((t) => [t.station.lat, t.station.lng]),
+                );
+                map.fitBounds(bounds, { padding: [36, 48], maxZoom: 14 });
+                wasZero = false;
+              }
+            } else {
+              wasZero = true;
+            }
+          })
+        : null;
+    resizeObserver?.observe(el);
+
     return () => {
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
@@ -93,7 +120,43 @@ const LeafletLiveMapInner: React.FC<LeafletLiveMapInnerProps> = ({
     }).addTo(group);
 
     // 各駅マーカー（停車駅 vs 通過駅を視覚的に区別）
+    // 常時表示ラベルは「乗車駅・降車駅を最優先」しつつ、近接駅との重なりを距離ベースで自動間引きする
     const total = timeline.length;
+    const minLat = Math.min(...timeline.map((t) => t.station.lat));
+    const maxLat = Math.max(...timeline.map((t) => t.station.lat));
+    const minLng = Math.min(...timeline.map((t) => t.station.lng));
+    const maxLng = Math.max(...timeline.map((t) => t.station.lng));
+    const spanDeg = Math.max(Math.hypot(maxLat - minLat, maxLng - minLng), 0.005);
+    const minLabelGapDeg = spanDeg * 0.22;
+
+    const permanentIndices = new Set<number>();
+    const placedCoords: { lat: number; lng: number }[] = [];
+
+    // 1. 乗車駅・降車駅は必ず表示
+    timeline.forEach((entry, idx) => {
+      if (entry.isOrigin || entry.isDestination) {
+        permanentIndices.add(idx);
+        placedCoords.push({ lat: entry.station.lat, lng: entry.station.lng });
+      }
+    });
+
+    // 2. 途中停車駅は既存表示ラベルと十分離れている場合のみ常時表示
+    timeline.forEach((entry, idx) => {
+      if (permanentIndices.has(idx) || !entry.isStop) return;
+      if (total <= 4) {
+        permanentIndices.add(idx);
+        placedCoords.push({ lat: entry.station.lat, lng: entry.station.lng });
+        return;
+      }
+      const tooClose = placedCoords.some(
+        (c) => Math.hypot(entry.station.lat - c.lat, entry.station.lng - c.lng) < minLabelGapDeg,
+      );
+      if (!tooClose) {
+        permanentIndices.add(idx);
+        placedCoords.push({ lat: entry.station.lat, lng: entry.station.lng });
+      }
+    });
+
     timeline.forEach((entry, idx) => {
       const { station, isStop, isOrigin, isDestination } = entry;
       const isEndpoint = isOrigin || isDestination;
@@ -111,7 +174,7 @@ const LeafletLiveMapInner: React.FC<LeafletLiveMapInnerProps> = ({
           isStop ? '' : '（通過）'
         }</span>`,
         {
-          permanent: isEndpoint || total <= 6 || (isStop && idx % 2 === 0),
+          permanent: permanentIndices.has(idx),
           direction: idx % 2 === 0 ? 'right' : 'left',
           offset: idx % 2 === 0 ? [10, 0] : [-10, 0],
           className: '!bg-transparent !border-0 !shadow-none !p-0',

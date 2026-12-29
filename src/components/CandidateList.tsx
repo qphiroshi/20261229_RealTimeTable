@@ -57,37 +57,37 @@ export const CandidateList: React.FC<CandidateListProps> = ({
 
   return (
     <section className="space-y-3">
-      {/* 半自動乗車検知バナー */}
+      {/* 半自動乗車検知バナー（モバイルでも1画面目を圧迫しないようコンパクト化） */}
       {likelyBoarded && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/50 bg-amber-500/10 p-3.5 shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950">
-              <BellRing className="h-5 w-5" />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/50 bg-amber-500/10 p-2.5 shadow-sm sm:gap-3 sm:p-3.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-slate-950 sm:h-9 sm:w-9 sm:rounded-xl">
+              <BellRing className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div>
-              <div className="text-xs font-bold text-amber-700 dark:text-amber-300">
-                まもなく発車しました — この列車に乗車しましたか？
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-bold text-amber-700 dark:text-amber-300 sm:text-xs">
+                発車直後 — この列車に乗りましたか？
               </div>
-              <div className="text-sm font-bold text-slate-900 dark:text-white">
+              <div className="truncate text-xs font-bold text-slate-900 dark:text-white sm:text-sm">
                 {formatTimeHM(likelyBoarded.departureSec)}発 {likelyBoarded.summaryLabel} →{' '}
                 {formatTimeHM(likelyBoarded.arrivalSec)}着
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => onSelectBoarding(likelyBoarded)}
-              className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
+              className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-amber-400 sm:rounded-xl sm:px-3.5 sm:py-2 sm:text-xs"
             >
               はい、詳細を表示
             </button>
             <button
               type="button"
               onClick={onDismissLikely}
-              className="rounded-xl border border-slate-400/50 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-lg border border-slate-400/50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800 sm:rounded-xl sm:px-3 sm:py-2 sm:text-xs"
             >
-              違う列車
+              違う
             </button>
           </div>
         </div>
@@ -118,7 +118,7 @@ export const CandidateList: React.FC<CandidateListProps> = ({
           </p>
         </div>
       ) : (
-      <div className="grid gap-3.5 lg:grid-cols-2">
+      <div className="grid gap-3 sm:gap-3.5 lg:grid-cols-2">
         {candidates.map((cand, index) => {
             const baseRailLegs = cand.legs.filter((l): l is RailJourneyLeg => l.kind === 'rail');
             const baseFirstRail = baseRailLegs[0];
@@ -136,15 +136,15 @@ export const CandidateList: React.FC<CandidateListProps> = ({
             return (
               <article
                 key={tripKey}
-                className={`group flex min-w-0 flex-col justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm transition hover:border-sky-500/70 dark:bg-slate-900/90 ${
+                className={`group flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border bg-white p-3 shadow-sm transition hover:border-sky-500/70 dark:bg-slate-900/90 sm:gap-3 sm:p-4 ${
                   isNext
                     ? 'border-sky-500/70 ring-1 ring-sky-500/25'
                     : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <div className="space-y-3">
+                <div className="space-y-2.5 sm:space-y-3">
                   {/* 上段：次発バッジ＆カウントダウン、所要時間・乗換回数 */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
                     <div className="flex items-center gap-2">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -156,7 +156,9 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                         {isNext ? '次の列車' : `候補 ${index + 1}`}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 font-mono text-sm font-bold tabular-nums ${
+                        className={`inline-flex items-center gap-1 font-mono font-extrabold tabular-nums ${
+                          isNext ? 'text-base sm:text-sm' : 'text-sm font-bold'
+                        } ${
                           isUrgent
                             ? 'animate-blink-soft text-rose-600 dark:text-rose-400'
                             : 'text-emerald-600 dark:text-emerald-400'
@@ -167,7 +169,7 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1 text-xs sm:gap-1.5">
                       <span
                         className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                           SOURCE_BADGE[activeCand.timetableSource].className
@@ -175,10 +177,10 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                       >
                         {SOURCE_BADGE[activeCand.timetableSource].label}
                       </span>
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300 sm:px-2">
                         {activeCand.totalMinutes}分
                       </span>
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300 sm:px-2">
                         <Repeat className="h-3 w-3" />
                         {activeCand.transferCount === 0 ? '直通' : `乗換${activeCand.transferCount}回`}
                       </span>
@@ -186,7 +188,7 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                   </div>
 
                   {/* 乗車駅時刻 → 降車駅時刻（大きく見やすく） */}
-                  <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-3 py-2.5 dark:bg-slate-950/70 sm:gap-3 sm:px-3.5">
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-2.5 py-2 dark:bg-slate-950/70 sm:gap-3 sm:px-3.5 sm:py-2.5">
                     <div className="shrink-0">
                       <div className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         {firstRail.boardStation.name} 発
@@ -222,14 +224,14 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                     </div>
                   </div>
 
-                  {/* 乗換パターン選択タブ（主な経路が複数ある場合に切替可能） */}
+                  {/* 乗換パターン選択タブ（モバイルは1行横スクロールで縦幅を節約） */}
                   {altList.length > 1 && (
-                    <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950/50">
+                    <div className="space-y-1 rounded-xl border border-slate-200/80 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-950/50 sm:space-y-1.5 sm:p-2">
                       <div className="flex items-center gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
                         <Route className="h-3 w-3 text-sky-500" />
-                        乗換パターンを選択:
+                        乗換パターン:
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
                         {altList.map((alt, altIdx) => {
                           const isAltActive = altIdx === selectedIdx;
                           return (
@@ -242,7 +244,7 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                                   [tripKey]: altIdx,
                                 }))
                               }
-                              className={`flex flex-1 min-w-[130px] flex-col rounded-lg border px-2.5 py-1.5 text-left transition ${
+                              className={`flex min-w-[126px] shrink-0 flex-col rounded-lg border px-2 py-1 text-left transition sm:flex-1 sm:px-2.5 sm:py-1.5 ${
                                 isAltActive
                                   ? 'border-sky-500 bg-sky-500/15 text-sky-800 ring-1 ring-sky-500/40 dark:text-sky-200'
                                   : 'border-slate-300 bg-white text-slate-700 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500/60'
@@ -299,6 +301,7 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                     hour={hour}
                     lineColor={firstRail.line.color}
                     compact
+                    prominent={isNext}
                     onEdit={onEditGuidance}
                   />
                 </div>

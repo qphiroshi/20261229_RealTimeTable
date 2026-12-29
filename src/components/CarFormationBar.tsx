@@ -8,6 +8,7 @@ interface CarFormationBarProps {
   hour: number;
   lineColor: string;
   compact?: boolean;
+  prominent?: boolean;
   onEdit?: (guidance: CarGuidance) => void;
 }
 
@@ -34,6 +35,7 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
   hour,
   lineColor,
   compact = false,
+  prominent = false,
   onEdit,
 }) => {
   const slot = getTimeSlot(hour);
@@ -48,25 +50,38 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
 
   return (
     <div
-      className={`rounded-xl border border-slate-200 bg-slate-50/90 dark:border-slate-700/80 dark:bg-slate-950/60 ${
-        compact ? 'p-2.5' : 'p-3'
-      }`}
+      className={`rounded-xl border transition ${
+        prominent
+          ? 'border-amber-400/70 bg-amber-500/10 ring-1 ring-amber-400/30 dark:border-amber-400/50 dark:bg-amber-950/25'
+          : 'border-slate-200 bg-slate-50/90 dark:border-slate-700/80 dark:bg-slate-950/60'
+      } ${compact ? 'p-2 sm:p-2.5' : 'p-2.5 sm:p-3'}`}
     >
       {/* 見出し・おすすめ号車ドア・編集ボタン */}
-      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+      <div className="mb-1.5 flex items-start justify-between gap-2 sm:mb-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
+            {prominent && (
+              <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300">
+                乗る場所
+              </span>
+            )}
             <span
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold text-white"
+              className={`inline-flex items-center gap-1 rounded-lg font-extrabold text-white shadow-sm ${
+                prominent ? 'px-2.5 py-1 text-sm' : 'rounded-md px-2 py-0.5 text-[11px] font-bold'
+              }`}
               style={{ backgroundColor: lineColor }}
             >
-              <ArrowUpRight className="h-3 w-3" />
+              <ArrowUpRight className={prominent ? 'h-4 w-4' : 'h-3 w-3'} />
               {bestRec
                 ? `${bestRec.carNumber}号車${bestRec.doorNumber ? ` ${bestRec.doorNumber}番ドア` : ''}`
                 : '号車案内'}
             </span>
             {bestRec?.facilities.includes('escalator') && (
-              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              <span
+                className={`rounded bg-amber-500/20 font-bold text-amber-800 dark:text-amber-200 ${
+                  prominent ? 'px-2 py-0.5 text-[11px]' : 'px-1.5 py-0.5 text-[10px]'
+                }`}
+              >
                 ES至近
               </span>
             )}
@@ -76,7 +91,7 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
               </span>
             )}
           </div>
-          <p className="mt-1 break-words text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+          <p className="mt-0.5 truncate text-[11px] leading-snug text-slate-600 dark:text-slate-300 sm:mt-1 sm:whitespace-normal">
             {guidance.targetLabel}
           </p>
         </div>
@@ -96,8 +111,8 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
         )}
       </div>
 
-      {/* 横並び車両編成バー */}
-      <div className="flex items-stretch gap-1 overflow-x-auto pb-1 pt-2">
+      {/* 横並び車両編成バー（モバイルでも8両がスクロールなしで全表示） */}
+      <div className="flex items-stretch gap-0.5 overflow-x-auto pb-0.5 pt-2 sm:gap-1 sm:pb-1">
         {Array.from({ length: guidance.carCount }, (_, idx) => {
           const car = idx + 1;
           const rec = recByCar.get(car);
@@ -110,9 +125,9 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
           return (
             <div
               key={car}
-              className={`relative flex min-w-[1.85rem] flex-1 flex-col items-center justify-between rounded-lg border px-0.5 py-1 text-center transition sm:min-w-[2.15rem] sm:px-1 ${
+              className={`relative flex min-w-[1.6rem] flex-1 flex-col items-center justify-between rounded-lg border px-0.5 py-1 text-center transition sm:min-w-[2.15rem] sm:px-1 ${
                 isBest
-                  ? 'border-amber-400 bg-amber-500/20 text-amber-800 ring-1 ring-amber-400/60 dark:text-amber-200'
+                  ? 'border-amber-400 bg-amber-500/25 text-amber-900 ring-1 ring-amber-400/70 dark:text-amber-100'
                   : rec
                     ? 'border-sky-400/70 bg-sky-500/15 text-sky-800 dark:text-sky-200'
                     : isGreen
@@ -126,7 +141,7 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
                 {isGreen ? (
                   <span className="text-emerald-600 dark:text-emerald-300">G</span>
                 ) : hasEs ? (
-                  <span className="text-amber-600 dark:text-amber-300">ES</span>
+                  <span className="text-amber-700 dark:text-amber-300">ES</span>
                 ) : hasEv ? (
                   <Accessibility className="h-2.5 w-2.5 text-sky-500" />
                 ) : (
@@ -142,7 +157,7 @@ export const CarFormationBar: React.FC<CarFormationBarProps> = ({
       </div>
 
       {/* 空き車両・補足テキスト */}
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-slate-400 sm:mt-1.5">
         <span className="truncate">
           空きやすい目安:{' '}
           <strong className="text-emerald-600 dark:text-emerald-400">

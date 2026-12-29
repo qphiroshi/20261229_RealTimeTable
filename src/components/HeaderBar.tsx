@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Clock,
   FastForward,
   Moon,
   Pause,
@@ -51,36 +52,51 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenSettings,
   onBackToHome,
 }) => {
+  const [mobileSimOpen, setMobileSimOpen] = useState(false);
+
+  const badgeLabelDesktop = hasOdptLive
+    ? 'ODPT接続中'
+    : gtfsLoaded
+      ? '都営4路線 公式ダイヤ'
+      : '目安ダイヤ';
+  const badgeLabelMobile = hasOdptLive
+    ? 'ODPT'
+    : gtfsLoaded
+      ? '都営公式'
+      : '目安';
+
   return (
     <header className="sticky top-0 z-[1000] border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800/90 dark:bg-slate-950/95">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
-        {/* ブランド・タイトル */}
+      <div className="mx-auto flex max-w-6xl flex-nowrap items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-5 sm:py-2.5">
+        {/* ブランド・タイトル（モバイル1行固定） */}
         <button
           type="button"
           onClick={onBackToHome}
-          className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-90"
+          className="flex min-w-0 items-center gap-2 text-left transition-opacity hover:opacity-90 sm:gap-2.5"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20">
-            <TrainFront className="h-5 w-5" />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20 sm:h-9 sm:w-9 sm:rounded-xl">
+            <TrainFront className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 dark:text-white sm:text-base">
                 リアルタイム時刻表
               </h1>
               <span
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold sm:px-2 ${
                   hasOdptLive || gtfsLoaded
                     ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/40 dark:text-emerald-300'
                     : 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/40 dark:text-sky-300'
                 }`}
               >
-                <Radio className="h-2.5 w-2.5" />
-                {hasOdptLive
-                  ? 'ODPT接続中'
-                  : gtfsLoaded
-                    ? '都営4路線 公式ダイヤ'
-                    : '目安ダイヤ'}
+                <span
+                  className={`h-1.5 w-1.5 rounded-full sm:hidden ${
+                    hasOdptLive || gtfsLoaded ? 'bg-emerald-500' : 'bg-sky-500'
+                  }`}
+                />
+                <Radio className="hidden h-2.5 w-2.5 sm:inline" />
+                <span className="sm:hidden">{badgeLabelMobile}</span>
+                <span className="hidden sm:inline">{badgeLabelDesktop}</span>
               </span>
             </div>
             <p className="hidden text-[11px] text-slate-500 dark:text-slate-400 sm:block">
@@ -89,42 +105,61 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </button>
 
-        {/* 右側：ダイヤ種別・操作ボタン（現在時刻は画面中央上部へ統合） */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* 右側：ダイヤ種別・モバイル時刻テスト開閉・操作ボタン */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={onToggleServiceType}
-            className="rounded-lg border border-slate-300 bg-slate-100 px-2 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 bg-slate-100 px-1.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 sm:px-2 sm:py-1.5 sm:text-xs"
             title="平日ダイヤと土休日ダイヤを切替"
           >
             {serviceType === 'weekday' ? '平日' : '土休日'}
           </button>
 
+          {/* モバイル専用 時刻テスト開閉トグル */}
+          <button
+            type="button"
+            onClick={() => setMobileSimOpen((v) => !v)}
+            className={`inline-flex items-center rounded-lg border p-1 transition sm:hidden ${
+              isSimulating || mobileSimOpen
+                ? 'border-amber-500/70 bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+            }`}
+            aria-label="時刻テストバーを表示"
+            title="時刻テストバーの開閉"
+          >
+            <Clock className="h-3.5 w-3.5" />
+          </button>
+
           <button
             type="button"
             onClick={onToggleTheme}
-            className="rounded-lg border border-slate-300 bg-slate-100 p-1.5 text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 bg-slate-100 p-1 text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 sm:p-1.5"
             aria-label="テーマ切替"
             title={theme === 'dark' ? 'ライトモードへ切替' : 'ダークモードへ切替'}
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {theme === 'dark' ? <Sun className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Moon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
-            className="rounded-lg border border-slate-300 bg-slate-100 p-1.5 text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 bg-slate-100 p-1 text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 sm:p-1.5"
             aria-label="設定を開く"
             title="ODPTトークン・設定・データ管理"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
         </div>
       </div>
 
-      {/* テスト・検証用 時刻シミュレーションバー（通勤快速や発車繰上がりを即座に確認可能） */}
-      <div className="border-t border-slate-200/70 bg-slate-50/90 dark:border-slate-800/70 dark:bg-slate-900/60">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs sm:px-5">
+      {/* テスト・検証用 時刻シミュレーションバー（モバイルは開閉式・シミュレーション時は常時表示、PCは常時表示） */}
+      <div
+        className={`border-t border-slate-200/70 bg-slate-50/90 dark:border-slate-800/70 dark:bg-slate-900/60 ${
+          mobileSimOpen || isSimulating ? 'block' : 'hidden sm:block'
+        }`}
+      >
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 text-xs sm:gap-2 sm:px-5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-slate-500 dark:text-slate-400">時刻テスト:</span>
             {SIM_PRESETS.map((preset) => (
@@ -179,7 +214,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onResetToRealTime}
+                  onClick={() => {
+                    setMobileSimOpen(false);
+                    onResetToRealTime();
+                  }}
                   className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[11px] font-semibold text-white transition hover:bg-sky-500"
                 >
                   <RotateCcw className="h-3 w-3" />
