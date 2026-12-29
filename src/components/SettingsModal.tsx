@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Eye, EyeOff, KeyRound, Map, Save, Upload, X } from 'lucide-react';
+import { metroErrors } from '../services/odptClient';
+import { metroLines } from '../services/metroTimetable';
+import { metroDateTime, type MetroState } from '../services/useMetro';
 import { exportUserData, importUserData } from '../services/storage';
 import { AppSettings, MapProvider } from '../types/transit';
 
 interface SettingsModalProps {
   settings: AppSettings;
+  metro: MetroState;
   onSaveSettings: (next: AppSettings) => void;
   onDataImported: () => void;
   onClose: () => void;
@@ -12,6 +16,7 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
+  metro,
   onSaveSettings,
   onDataImported,
   onClose,
@@ -25,6 +30,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showGoogleKey, setShowGoogleKey] = useState(false);
   const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const metroChanged = odptToken.trim() !== settings.odptToken || odptProxyUrl.trim() !== settings.odptProxyUrl;
+  const metroInput = { odptToken: odptToken.trim(), odptProxyUrl: odptProxyUrl.trim() };
+  const invalidProxy = !!metroInput.odptProxyUrl && !/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w./-]*)?$/i.test(metroInput.odptProxyUrl);
+  const contact = import.meta.env.VITE_CONTACT_EMAIL?.trim();
+  const metroIssue = metro.status?.issue || metro.operation?.issue;
 
   const originPattern =
     typeof window !== 'undefined' ? `${window.location.origin}/*` : '';
@@ -42,6 +53,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (invalidProxy) return;
     const trimmedGoogleKey = googleMapsApiKey.trim();
     const hadGoogleKey = settings.googleMapsApiKey.trim().length > 0;
     let nextProvider: MapProvider = mapProvider;
@@ -54,8 +66,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     onSaveSettings({
       ...settings,
-      odptToken: odptToken.trim(),
-      odptProxyUrl: odptProxyUrl.trim(),
+      ...metroInput,
       googleMapsApiKey: trimmedGoogleKey,
       mapProvider: nextProvider,
       autoDetectBoarding,
@@ -112,10 +123,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
               <KeyRound className="h-4 w-4 text-sky-500" />
-              ODPT アクセストークン（任意・無料）
+              東京メトロ・公式ダイヤと運行情報
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-              都営地下鉄の列車位置・遅延・運行情報は入力不要です。東京メトロの公式ダイヤと運行情報を取得する場合にトークンを入力してください。
+              ODPTトークンはこの端末のブラウザに保存します。列車位置はダイヤから推定します。都営地下鉄は設定不要です。
             </p>
             <a
               href="https://developer.odpt.org/"
@@ -128,21 +139,61 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </a>
             <input
               type="password"
+              aria-label="ODPTアクセストークン"
+              autoComplete="off"
+              spellCheck={false}
               value={odptToken}
               onChange={(e) => setOdptToken(e.target.value)}
-              placeholder="acl:consumerKey（端末内保存）"
+              placeholder="ODPTアクセストークン"
               className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:text-xs"
             />
-            <label className="mt-2.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-              プロキシURL（Cloudflare Workers 等を使う場合・任意）
-            </label>
-            <input
-              type="text"
-              value={odptProxyUrl}
-              onChange={(e) => setOdptProxyUrl(e.target.value)}
-              placeholder="例: https://xxx.workers.dev"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:text-xs"
-            />
+            <details className="mt-2 text-[11px] text-slate-600 dark:text-slate-400" open={!!settings.odptProxyUrl}>
+              <summary className="cursor-pointer">設定済みの専用プロキシを使う場合</summary>
+              <input type="url" aria-label="ODPTプロキシURL" value={odptProxyUrl}
+                onChange={e => setOdptProxyUrl(e.target.value)} placeholder="https://xxx.workers.dev"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-base dark:border-slate-700 dark:bg-slate-900 sm:text-xs" />
+              URLがあるときはサーバーのトークンを使います。端末のトークンは送信しません。
+            </details>
+            {invalidProxy && <p role="alert" className="text-xs text-rose-500">https から始まるプロキシURLを確認してください。</p>}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <div role="status" className="text-xs font-bold">
+                {!metro.configured ? '未設定・目安ダイヤ' : !metro.status ? '公式ダイヤ取得中…' :
+                  '公式ダイヤ ' + metro.count + ' / 9路線'}
+              </div>
+              <button type="button" disabled={invalidProxy || (!metroChanged && !metro.status)}
+                onClick={() => metroChanged ? onSaveSettings({ ...settings, ...metroInput }) : metro.retry()}
+                className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                {metroChanged ? (metroInput.odptToken || metroInput.odptProxyUrl ? '保存して接続' : '連携を解除') : '再取得'}
+              </button>
+            </div>
+            {metro.configured && metro.status && (
+              <div className="mt-2 space-y-1.5 text-[11px]">
+                {metroIssue && <p className="text-amber-700 dark:text-amber-300">{metroErrors[metroIssue]}</p>}
+                <p>
+                  {metro.count > 0 && metroDateTime(metro.status.fetchedAt) + ' 取得。'}
+                  {metro.count < metroLines.length && '未取得の路線は目安ダイヤです。'}
+                </p>
+                <div className="grid grid-cols-3 gap-1">
+                  {metroLines.map(line => {
+                    const count = metro.status?.counts[line.id];
+                    return <div key={line.id} className="rounded bg-white px-1 py-1 text-center dark:bg-slate-900">
+                      <div className="font-semibold">{line.shortName}</div>
+                      <span className={count ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500'}>
+                        {count ? count + '本' : '目安'}
+                      </span>
+                    </div>;
+                  })}
+                </div>
+                <p>運行情報　{!metro.live ? 'テスト・手動選択中は停止' : metro.operation?.updatedAt
+                  ? metroDateTime(metro.operation.updatedAt) + ' 更新' : '未取得'}</p>
+              </div>
+            )}
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+              出典　公共交通オープンデータセンター（東京メトロ）。情報の正確性・完全性は保証されません。
+              アプリへのお問い合わせは鉄道会社ではなく
+              <a href={contact ? 'mailto:' + contact : 'https://github.com/qphiroshi/20261229_RealTimeTable/issues'} target="_blank" rel="noreferrer"
+                className="underline">{contact || '開発者窓口'}</a>へ。トークンは送らないでください。
+            </p>
           </div>
 
           {/* Googleマップ連携 */}

@@ -55,7 +55,10 @@ function safeWriteJson(key: string, value: unknown): void {
 }
 
 export function loadSettings(): AppSettings {
-  return { ...DEFAULT_SETTINGS, ...safeReadJson<Partial<AppSettings>>(KEYS.settings, {}) };
+  const data = { ...DEFAULT_SETTINGS, ...safeReadJson<Partial<AppSettings>>(KEYS.settings, {}) };
+  if (typeof data.odptToken !== 'string') data.odptToken = '';
+  if (typeof data.odptProxyUrl !== 'string') data.odptProxyUrl = '';
+  return data;
 }
 
 export function saveSettings(settings: AppSettings): void {
@@ -134,7 +137,10 @@ export function importUserData(jsonText: string): {
   saveCrowdLogs(crowdLogs);
   if (parsed.settings) {
     const current = loadSettings();
-    saveSettings({ ...current, ...parsed.settings });
+    // 手元の認証情報はバックアップの内容で上書きしない。
+    saveSettings({ ...current, ...parsed.settings,
+      odptToken: current.odptToken, googleMapsApiKey: current.googleMapsApiKey,
+    });
   }
 
   return { favorites, customGuidances, crowdLogs };

@@ -319,7 +319,7 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
                 {activeLeg.trip.trainTypeName}
               </span>
               <span className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400 sm:text-xs">
-                {activeLeg.trip.destinationName}行（{activeLeg.trip.carCount}両）
+                {activeLeg.trip.destinationLabel ?? activeLeg.trip.destinationName + '行'}（{activeLeg.trip.carCount}両）
               </span>
             </div>
 
@@ -971,7 +971,7 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
 
                   <div className="flex items-center justify-between gap-1 text-[10px]">
                     <span className="truncate text-slate-500 dark:text-slate-400">
-                      {opt.trip.destinationName}行
+                      {opt.trip.destinationLabel ?? opt.trip.destinationName + '行'}
                     </span>
                     <span
                       className={`shrink-0 font-mono font-semibold ${

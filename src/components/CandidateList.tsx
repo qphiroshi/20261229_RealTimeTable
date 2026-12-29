@@ -219,7 +219,7 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                         <span className="h-px flex-1 bg-slate-300 dark:bg-slate-700" />
                       </div>
                       <span className="mt-0.5 max-w-full truncate text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        {activeCand.isSubwayOnly ? '地下鉄のみ' : firstRail.trip.destinationName + '行'}
+                        {firstRail.trip.destinationLabel ?? (activeCand.isSubwayOnly ? '地下鉄のみ' : firstRail.trip.destinationName + '行')}
                       </span>
                     </div>
 

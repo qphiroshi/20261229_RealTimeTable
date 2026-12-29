@@ -89,6 +89,7 @@ export interface TrainTrip {
   trainType: TrainType;
   trainTypeName: string;
   destinationName: string;
+  destinationLabel?: string;
   carCount: number;
   stops: TripStop[];
   serviceType: ServiceType;

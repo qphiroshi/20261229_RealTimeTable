@@ -11,18 +11,14 @@ import { LINE_BY_ID, STATION_GROUPS } from './data/tokyoNetwork';
 import { detectLikelyBoarding } from './engine/liveTracker';
 import { findRealtimeJourneys, replaceLegTripInCandidate } from './engine/routePlanner';
 import {
-  fetchOdptMetroTimetables,
   fetchOdptServiceAlerts,
   fetchOdptTrainPositions,
-  hasOdptToken,
 } from './services/odptClient';
 import {
-  clearOdptTimetables,
   getRealTimetableMeta,
   loadToeiGtfsTimetable,
   matchToeiFeed,
   setLivePositions,
-  setOdptLineTimetables,
   subscribeRealTimetable,
 } from './services/realTimetableStore';
 import {
@@ -47,6 +43,7 @@ import {
   RealtimeTrainPosition,
   UserCrowdLog,
 } from './types/transit';
+import { useMetro, metroDateTime } from './services/useMetro';
 import { formatTimeHMS, normalizeSecOfDay, serviceClock } from './utils/time';
 
 export const App: React.FC = () => {
@@ -86,7 +83,6 @@ export const App: React.FC = () => {
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsCoord, setGpsCoord] = useState<GpsCoordinate | null>(null);
   const [positions, setPositions] = useState<RealtimeTrainPosition[]>([]);
-  const [metroAlerts, setMetroAlerts] = useState<OdptServiceAlert[]>([]);
   const [toeiAlerts, setToeiAlerts] = useState<OdptServiceAlert[]>([]);
   const [timetableMeta, setTimetableMeta] = useState(() => getRealTimetableMeta());
 
@@ -102,7 +98,7 @@ export const App: React.FC = () => {
 
   // 検索用の発着時刻と詳細表示の位置を同じ配信スナップショットに揃える。
   useLayoutEffect(() => { setLivePositions(odptPositions); }, [odptPositions]);
-  const odptConfigured = hasOdptToken(settings.odptToken);
+  const metro = useMetro(settings, serviceType, clock.key, liveEnabled, now);
 
   // 都営地下鉄4路線 公式GTFSダイヤをアプリ起動時に読込
   useEffect(() => {
@@ -142,7 +138,6 @@ export const App: React.FC = () => {
     if (!liveEnabled) {
       setPositions([]);
       setToeiAlerts([]);
-      setMetroAlerts([]);
       return;
     }
     let sequence = 0;
@@ -158,11 +153,6 @@ export const App: React.FC = () => {
       fetchOdptServiceAlerts('Toei').then(rows => {
         if (sequence === id) setToeiAlerts(rows);
       });
-      if (odptConfigured) {
-        fetchOdptServiceAlerts('TokyoMetro', settings.odptToken, settings.odptProxyUrl).then(rows => {
-          if (sequence === id) setMetroAlerts(rows);
-        });
-      } else setMetroAlerts([]);
     };
     const timer = window.setTimeout(poll, 0);
     const interval = window.setInterval(poll, 30000);
@@ -173,19 +163,7 @@ export const App: React.FC = () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [liveEnabled, clock.key, serviceType, timetableMeta.gtfsLoaded, odptConfigured, settings.odptToken, settings.odptProxyUrl]);
-
-  useEffect(() => {
-    if (!odptConfigured) {
-      clearOdptTimetables();
-      return;
-    }
-    let cancelled = false;
-    fetchOdptMetroTimetables(settings.odptToken, settings.odptProxyUrl, serviceType).then(trips => {
-      if (!cancelled) setOdptLineTimetables(serviceType, trips);
-    });
-    return () => { cancelled = true; };
-  }, [odptConfigured, settings.odptToken, settings.odptProxyUrl, serviceType]);
+  }, [liveEnabled, clock.key, serviceType, timetableMeta.gtfsLoaded]);
 
   // GPS 監視（ユーザーが「GPS連動ON」にしたときだけ取得）
   useEffect(() => {
@@ -285,7 +263,7 @@ export const App: React.FC = () => {
 
   // 遅延・運行支障のあるODPT運行情報のみ抽出
   const activeAlerts = liveEnabled
-    ? [...toeiAlerts, ...metroAlerts].filter(a => (a.expiresAt ?? 0) > now) : [];
+    ? [...toeiAlerts, ...metro.alerts].filter(a => (a.expiresAt ?? 0) > now) : [];
 
   const handleSaveSettings = (next: AppSettings) => {
     setSettings(next);
@@ -497,14 +475,27 @@ export const App: React.FC = () => {
             ダイヤを手動選択中・列車位置の取得を停止中　自動に戻す
           </button>
         )}
+        {metro.configured && (
+          <button type="button" className="flex w-full items-center justify-between gap-2 px-1 text-left text-[11px] font-bold"
+            onClick={() => setSettingsOpen(true)} aria-label="東京メトロの取得状況と設定">
+            <span className={metro.status?.issue ? 'text-amber-700 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300'}>
+              東京メトロ　{!metro.status ? '公式ダイヤ取得中…' : metro.count
+                ? '公式ダイヤ ' + metro.count + '/9路線' : '取得できず・目安ダイヤ'}
+            </span>
+            <span className="shrink-0 text-slate-500 dark:text-slate-400">
+              {metro.status?.issue || metro.operation?.issue ? '取得状況を確認 ›' : '路線別に確認 ›'}
+            </span>
+          </button>
+        )}
         {/* ODPT運行支障アラート（存在する場合のみ表示） */}
         {activeAlerts.length > 0 && (
           <div className="space-y-1.5 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
             {activeAlerts.map((alert) => (
-              <div key={alert.lineId} className="flex items-start gap-2 text-rose-700 dark:text-rose-200">
+              <div key={alert.lineId + alert.updatedAt + alert.status} className="flex items-start gap-2 text-rose-700 dark:text-rose-200">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
-                  <span className="font-bold">[{LINE_BY_ID[alert.lineId].shortName}・{alert.status}]</span> {alert.text}
+                  <span className="font-bold">[{LINE_BY_ID[alert.lineId].shortName}・{alert.status}] </span> {alert.text}
+                  <span className="ml-1 whitespace-nowrap text-[10px]">{metroDateTime(Date.parse(alert.updatedAt))}更新</span>
                 </div>
               </div>
             ))}
@@ -618,9 +609,10 @@ export const App: React.FC = () => {
                   <a className="underline" href="https://ckan.odpt.org/dataset/r_train_location-toei">ODPT公開データ</a>
                   （<a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）を加工。
                   照合できない便はダイヤから推定します。</p>
-                {odptConfigured
-                  ? ' 東京メトロは公式ダイヤを取得できた場合に使用します。'
-                  : ' 東京メトロ9路線（ODPTトークン未設定時）・JR・西武・小田急・江ノ電は実在駅と所要時間に基づく「目安ダイヤ」として表示します。'}
+                東京メトロの未取得路線・JR・西武・小田急・江ノ電は目安ダイヤです。
+                {metro.count > 0 && metro.status && (
+                  <p>東京メトロの時刻表は{metroDateTime(metro.status.fetchedAt)}取得。列車位置はダイヤから推定します。</p>
+                )}
               </div>
             </footer>
           </>
@@ -640,6 +632,7 @@ export const App: React.FC = () => {
       {settingsOpen && (
         <SettingsModal
           settings={settings}
+          metro={metro}
           onSaveSettings={handleSaveSettings}
           onDataImported={() => {
             setFavorites(loadFavorites());

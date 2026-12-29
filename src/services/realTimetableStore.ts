@@ -209,16 +209,15 @@ export function setOdptLineTimetables(
   serviceType: ServiceType,
   tripsByLine: Record<string, TrainTrip[]>,
 ): void {
-  let changed = false;
+  // 部分的な取得失敗でも前回のダイヤを残さない。
+  const next: Record<string, TrainTrip[]> = {};
   for (const [lineId, trips] of Object.entries(tripsByLine)) {
-    if (trips.length > 0) {
-      odptTripsStore[serviceType][lineId] = [...trips].sort(
-        (a, b) => a.stops[0].departureSec - b.stops[0].departureSec,
-      );
-      changed = true;
-    }
+    if (trips.length) next[lineId] = [...trips].sort(
+      (a, b) => a.stops[0].departureSec - b.stops[0].departureSec,
+    );
   }
-  if (changed) notifyListeners();
+  odptTripsStore[serviceType] = next;
+  notifyListeners();
 }
 
 export function clearOdptTimetables(): void {
