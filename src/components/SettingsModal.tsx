@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, ExternalLink, KeyRound, Map, Save, Upload, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Eye, EyeOff, KeyRound, Map, Save, Upload, X } from 'lucide-react';
 import { exportUserData, importUserData } from '../services/storage';
 import { AppSettings, MapProvider } from '../types/transit';
 
@@ -22,7 +22,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [mapProvider, setMapProvider] = useState<MapProvider>(settings.mapProvider);
   const [autoDetectBoarding, setAutoDetectBoarding] = useState(settings.autoDetectBoarding);
   const [alightAlertEnabled, setAlightAlertEnabled] = useState(settings.alightAlertEnabled);
+  const [showGoogleKey, setShowGoogleKey] = useState(false);
+  const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const originPattern =
+    typeof window !== 'undefined' ? `${window.location.origin}/*` : '';
+
+  const handleCopyOrigin = async () => {
+    if (!originPattern) return;
+    try {
+      await navigator.clipboard.writeText(originPattern);
+      setCopiedOrigin(true);
+      window.setTimeout(() => setCopiedOrigin(false), 2000);
+    } catch {
+      setStatusMessage('URLのコピーに失敗しました。手動で選択してコピーしてください');
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,8 +130,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="password"
               value={odptToken}
               onChange={(e) => setOdptToken(e.target.value)}
-              placeholder="acl:consumerKey を入力（ブラウザ内のみ保存）"
-              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              placeholder="acl:consumerKey（端末内保存）"
+              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:text-xs"
             />
             <label className="mt-2.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
               プロキシURL（Cloudflare Workers 等を使う場合・任意）
@@ -124,16 +140,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="text"
               value={odptProxyUrl}
               onChange={(e) => setOdptProxyUrl(e.target.value)}
-              placeholder="例：https://your-odpt-proxy.workers.dev"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              placeholder="例: https://xxx.workers.dev"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:text-xs"
             />
           </div>
 
           {/* Googleマップ連携 */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-              <Map className="h-4 w-4 text-emerald-500" />
-              Googleマップ連携（任意・個人利用は月10,000回無料）
+              <Map className="h-4 w-4 shrink-0 text-emerald-500" />
+              Googleマップ連携（月10,000回まで無料）
             </div>
             <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
               <button
@@ -159,16 +175,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Googleマップ（APIキー）
               </button>
             </div>
-            <input
-              type="password"
-              value={googleMapsApiKey}
-              onChange={(e) => setGoogleMapsApiKey(e.target.value)}
-              placeholder="Google Maps API キーを入力（AIza... / ブラウザ内のみ保存）"
-              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            />
+            <div className="relative mt-2">
+              <input
+                type={showGoogleKey ? 'text' : 'password'}
+                value={googleMapsApiKey}
+                onChange={(e) => setGoogleMapsApiKey(e.target.value)}
+                placeholder="Google Maps API キー（AIza...）"
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-10 text-base text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setShowGoogleKey((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                aria-label={showGoogleKey ? 'APIキーを隠す' : 'APIキーを表示'}
+                title={showGoogleKey ? '隠す' : '表示'}
+              >
+                {showGoogleKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+
+            {originPattern && (
+              <div className="mt-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px]">
+                <div className="font-bold text-emerald-800 dark:text-emerald-200">
+                  Google Cloud の「ウェブサイトの制限」に追加するURL:
+                </div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <code className="min-w-0 flex-1 truncate rounded bg-white/90 px-2 py-1 font-mono text-[11px] text-slate-900 dark:bg-slate-900 dark:text-emerald-200">
+                    {originPattern}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyOrigin}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white transition hover:bg-emerald-500"
+                  >
+                    {copiedOrigin ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedOrigin ? 'コピー済' : 'コピー'}
+                  </button>
+                </div>
+                <p className="mt-1 text-[10px] leading-snug text-slate-600 dark:text-slate-300">
+                  ※ スマホごとにブラウザ内へ保存されるため、PCで設定済みでもスマホ側で一度だけキー入力が必要です。
+                </p>
+              </div>
+            )}
+
             <ol className="mt-2 list-inside list-decimal space-y-0.5 text-[10px] leading-relaxed text-slate-600 dark:text-slate-400">
               <li>Google Cloud で Maps JavaScript API を有効化（カード登録必要）</li>
-              <li>APIキーを作成し、HTTPリファラ制限（localhost / 公開URL）を設定</li>
+              <li>APIキーを作成し、HTTPリファラ制限（上のURL）を追加して保存</li>
               <li>割り当て（Quota）で月上限 9,000回 程度を設定すると課金防止で安心</li>
             </ol>
             <a

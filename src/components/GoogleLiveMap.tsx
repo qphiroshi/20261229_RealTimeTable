@@ -90,14 +90,43 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = ({
   const labelOverlaysRef = useRef<GOverlayView[]>([]);
   const infoWindowRef = useRef<GInfoWindow | null>(null);
   const trainOverlayRef = useRef<(GOverlayView & { setPosition: (lat: number, lng: number) => void }) | null>(null);
+  const timelineRef = useRef<TimelineStationEntry[]>(timeline);
 
   const [loading, setLoading] = useState(true);
   const [followMode, setFollowMode] = useState(false);
+
+  timelineRef.current = timeline;
 
   // 認証失敗コールバックの購読
   useEffect(() => {
     return subscribeGoogleMapsAuthError((msg) => onError(msg));
   }, [onError]);
+
+  // モバイルの「ライブ地図」タブ切替時（0x0 → 可視サイズ）に fitBounds を再実行して描画ズレを防止
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let wasZero = el.clientWidth === 0 || el.clientHeight === 0;
+    const observer = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        if (wasZero && gmapsRef.current && mapRef.current && timelineRef.current.length > 0) {
+          const gmaps = gmapsRef.current;
+          const bounds = new gmaps.LatLngBounds();
+          timelineRef.current.forEach((t) =>
+            bounds.extend({ lat: t.station.lat, lng: t.station.lng }),
+          );
+          mapRef.current.fitBounds(bounds, { top: 44, right: 56, bottom: 52, left: 48 });
+          wasZero = false;
+        }
+      } else {
+        wasZero = true;
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // SDK ロードと Map 初期化
   useEffect(() => {
@@ -190,6 +219,39 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = ({
     const bounds = new gmaps.LatLngBounds();
     const total = timeline.length;
 
+    // 距離ベースの近接駅ラベル自動間引き（乗車駅・降車駅を最優先）
+    const minLat = Math.min(...timeline.map((t) => t.station.lat));
+    const maxLat = Math.max(...timeline.map((t) => t.station.lat));
+    const minLng = Math.min(...timeline.map((t) => t.station.lng));
+    const maxLng = Math.max(...timeline.map((t) => t.station.lng));
+    const spanDeg = Math.max(Math.hypot(maxLat - minLat, maxLng - minLng), 0.005);
+    const minLabelGapDeg = spanDeg * 0.22;
+
+    const permanentIndices = new Set<number>();
+    const placedCoords: { lat: number; lng: number }[] = [];
+
+    timeline.forEach((entry, idx) => {
+      if (entry.isOrigin || entry.isDestination) {
+        permanentIndices.add(idx);
+        placedCoords.push({ lat: entry.station.lat, lng: entry.station.lng });
+      }
+    });
+    timeline.forEach((entry, idx) => {
+      if (permanentIndices.has(idx) || !entry.isStop) return;
+      if (total <= 4) {
+        permanentIndices.add(idx);
+        placedCoords.push({ lat: entry.station.lat, lng: entry.station.lng });
+        return;
+      }
+      const tooClose = placedCoords.some(
+        (c) => Math.hypot(entry.station.lat - c.lat, entry.station.lng - c.lng) < minLabelGapDeg,
+      );
+      if (!tooClose) {
+        permanentIndices.add(idx);
+        placedCoords.push({ lat: entry.station.lat, lng: entry.station.lng });
+      }
+    });
+
     timeline.forEach((entry, idx) => {
       const { station, isStop, isOrigin, isDestination, estimatedPassSec } = entry;
       const isEndpoint = isOrigin || isDestination;
@@ -225,9 +287,7 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = ({
       });
       markersRef.current.push(marker);
 
-      // 主要停車駅と始終点に駅名ラベルを重ねて見やすくする
-      const showLabel = isEndpoint || total <= 6 || (isStop && idx % 2 === 0);
-      if (showLabel) {
+      if (permanentIndices.has(idx)) {
         const labelHtml = `<span class="${
           isStop ? 'rt-station-label' : 'rt-station-label-pass'
         }">${station.name}${isStop ? '' : '（通過）'}</span>`;

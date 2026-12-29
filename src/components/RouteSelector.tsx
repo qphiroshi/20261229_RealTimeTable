@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  Check,
   ChevronDown,
   ChevronUp,
   Footprints,
@@ -30,53 +31,64 @@ interface RouteSelectorProps {
   onToggleFavoriteCurrent: () => void;
 }
 
-interface StationSearchInputProps {
+type PickerTarget = 'origin' | 'destination' | null;
+
+// 主要駅のクイック選択IDリスト
+const QUICK_STATION_IDS = [
+  'shinjuku',
+  'shibuya',
+  'ikebukuro',
+  'tokyo',
+  'meguro',
+  'omiya',
+  'ochiai-minami-nagasaki',
+  'higashi-nagasaki',
+  'ginza',
+  'yokohama',
+  'fujisawa',
+  'kamakura',
+];
+
+// 検索テキスト正規化（カタカナ→ひらがな、ヶ/ヵ統一、空白・ハイフン除去）
+function normalizeSearchText(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/[ヶケ]/g, 'け')
+    .replace(/[ヵカ]/g, 'か')
+    .replace(/[\s\-‐−]/g, '');
+}
+
+interface StationButtonProps {
   label: string;
   dotColorClass: string;
   selectedGroupId: string;
-  onSelect: (groupId: string) => void;
+  onClick: () => void;
 }
 
-const StationSearchInput: React.FC<StationSearchInputProps> = ({
+const StationTriggerButton: React.FC<StationButtonProps> = ({
   label,
   dotColorClass,
   selectedGroupId,
-  onSelect,
+  onClick,
 }) => {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-
   const selected = useMemo(
     () => STATION_GROUPS.find((g) => g.groupId === selectedGroupId),
     [selectedGroupId],
   );
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return STATION_GROUPS;
-    return STATION_GROUPS.filter((g) => {
-      if (g.name.toLowerCase().includes(q)) return true;
-      if (g.kana.toLowerCase().includes(q)) return true;
-      return g.lines.some((l) => l.shortName.toLowerCase().includes(q) || (l.code?.toLowerCase().includes(q) ?? false));
-    });
-  }, [query]);
-
-  const handleChoose = (group: StationGroupOption) => {
-    onSelect(group.groupId);
-    setQuery('');
-    setOpen(false);
-  };
-
   return (
-    <div className="min-w-0 flex-1 sm:relative">
+    <div className="min-w-0 flex-1">
       <label className="mb-0.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 sm:mb-1 sm:gap-1.5 sm:text-[11px]">
         <span className={`h-2 w-2 rounded-full ${dotColorClass}`} />
         {label}
       </label>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-left transition hover:border-sky-500 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 sm:gap-2 sm:px-3 sm:py-2.5"
+        onClick={onClick}
+        aria-label={`${label}を選択（現在：${selected?.name ?? '未選択'}）`}
+        className="flex w-full items-center justify-between gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-left transition hover:border-sky-500 focus:border-sky-500 focus:outline-none active:scale-[0.99] dark:border-slate-700 dark:bg-slate-900 sm:gap-2 sm:px-3 sm:py-2.5"
       >
         <div className="min-w-0">
           <div className="truncate text-sm font-bold text-slate-900 dark:text-white sm:text-base">
@@ -122,67 +134,234 @@ const StationSearchInput: React.FC<StationSearchInputProps> = ({
         </div>
         <Search className="h-3.5 w-3.5 shrink-0 text-slate-400 sm:h-4 sm:w-4" />
       </button>
+    </div>
+  );
+};
 
-      {open && (
-        <div className="absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-          <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-            <Search className="h-4 w-4 text-slate-400" />
+interface StationPickerModalProps {
+  target: 'origin' | 'destination';
+  selectedGroupId: string;
+  onSelect: (groupId: string) => void;
+  onClose: () => void;
+}
+
+const StationPickerModal: React.FC<StationPickerModalProps> = ({
+  target,
+  selectedGroupId,
+  onSelect,
+  onClose,
+}) => {
+  const [query, setQuery] = useState('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const isOrigin = target === 'origin';
+  const titleText = isOrigin ? '乗車駅を選択' : '降車駅を選択';
+
+  // 開いた直後の自動フォーカス・Escape 閉じ・背景スクロールロック
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 30);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
+
+  const quickStations = useMemo(() => {
+    const map = new Map(STATION_GROUPS.map((g) => [g.groupId, g]));
+    return QUICK_STATION_IDS.map((id) => map.get(id)).filter((g): g is StationGroupOption => Boolean(g));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = normalizeSearchText(query);
+    if (!q) return STATION_GROUPS;
+
+    const scored: { group: StationGroupOption; score: number }[] = [];
+    for (const g of STATION_GROUPS) {
+      const nameNorm = normalizeSearchText(g.name);
+      const kanaNorm = normalizeSearchText(g.kana);
+      if (nameNorm.startsWith(q) || kanaNorm.startsWith(q)) {
+        scored.push({ group: g, score: 0 });
+      } else if (nameNorm.includes(q) || kanaNorm.includes(q)) {
+        scored.push({ group: g, score: 1 });
+      } else if (
+        g.lines.some(
+          (l) =>
+            normalizeSearchText(l.shortName).includes(q) ||
+            (l.code ? normalizeSearchText(l.code).includes(q) : false),
+        )
+      ) {
+        scored.push({ group: g, score: 2 });
+      }
+    }
+
+    scored.sort((a, b) => a.score - b.score || a.group.kana.localeCompare(b.group.kana, 'ja'));
+    return scored.map((s) => s.group);
+  }, [query]);
+
+  const handleChoose = (group: StationGroupOption) => {
+    onSelect(group.groupId);
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[1300] flex items-stretch justify-center bg-slate-950/75 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={titleText}
+    >
+      <div
+        className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl dark:bg-slate-900 sm:h-auto sm:max-h-[80vh] sm:max-w-lg sm:rounded-2xl sm:border sm:border-slate-300 dark:sm:border-slate-700"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* モーダルヘッダー */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${isOrigin ? 'bg-emerald-500' : 'bg-rose-500'}`}
+            />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">{titleText}</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            aria-label="閉じる"
+          >
+            <X className="h-4 w-4" />
+            閉じる
+          </button>
+        </div>
+
+        {/* 検索入力欄（16pxでiOS自動ズーム防止） */}
+        <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex items-center gap-2 rounded-xl border-2 border-sky-500/70 bg-white px-3 py-2.5 focus-within:border-sky-500 dark:bg-slate-900">
+            <Search className="h-5 w-5 shrink-0 text-sky-500" />
             <input
+              ref={inputRef}
               type="text"
-              autoFocus
+              inputMode="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="駅名・かな・路線名で検索…"
-              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
+              placeholder="駅名・かな・路線名で検索"
+              className="w-full min-w-0 bg-transparent text-base text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
             />
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setOpen(false);
-              }}
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              aria-label="閉じる"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {query.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+                className="shrink-0 rounded-full bg-slate-200 p-1 text-slate-600 transition hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                aria-label="入力をクリア"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
-          <ul className="max-h-64 overflow-y-auto py-1">
-            {filtered.length === 0 ? (
-              <li className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                該当する駅が見つかりませんでした
-              </li>
-            ) : (
-              filtered.map((g) => (
+
+          {/* 主要駅クイックボタン（横スクロール・1タップ選択） */}
+          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="shrink-0 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+              主要駅:
+            </span>
+            {quickStations.map((g) => {
+              const active = g.groupId === selectedGroupId;
+              return (
+                <button
+                  key={g.groupId}
+                  type="button"
+                  onClick={() => handleChoose(g)}
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-sky-600 text-white'
+                      : 'border border-slate-300 bg-white text-slate-700 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  {g.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 検索件数表示 */}
+        <div className="shrink-0 bg-white px-4 py-1.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+          {query.trim() ? `検索結果：${filtered.length}駅` : `全${filtered.length}駅（入力して絞り込めます）`}
+        </div>
+
+        {/* 駅リスト（指でタップしやすい余白＋スムーズスクロール） */}
+        <ul className="flex-1 overflow-y-auto overscroll-contain divide-y divide-slate-100 pb-6 dark:divide-slate-800/80">
+          {filtered.length === 0 ? (
+            <li className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              該当する駅が見つかりませんでした。
+              <div className="mt-1 text-xs">ひらがな・カタカナ・駅コード（例：E33）でも検索できます。</div>
+            </li>
+          ) : (
+            filtered.map((g) => {
+              const active = g.groupId === selectedGroupId;
+              return (
                 <li key={g.groupId}>
                   <button
                     type="button"
                     onClick={() => handleChoose(g)}
-                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition hover:bg-sky-500/10 ${
-                      g.groupId === selectedGroupId ? 'bg-sky-500/15 font-bold' : ''
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:bg-sky-500/20 ${
+                      active ? 'bg-sky-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    <div>
-                      <span className="text-slate-900 dark:text-white">{g.name}</span>
-                      <span className="ml-2 text-[11px] text-slate-500 dark:text-slate-400">{g.kana}</span>
-                    </div>
-                    <div className="flex shrink-0 gap-1">
-                      {g.lines.slice(0, 3).map((l) => (
-                        <span
-                          key={l.lineId}
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: l.color }}
-                          title={l.shortName}
-                        />
-                      ))}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base font-bold text-slate-900 dark:text-white">
+                          {g.name}
+                        </span>
+                        <span className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          {g.kana}
+                        </span>
+                        {active && <Check className="h-4 w-4 shrink-0 text-sky-500" />}
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {g.lines.slice(0, 4).map((l) => (
+                          <span
+                            key={l.lineId}
+                            className="inline-flex items-center rounded px-1.5 py-0.2 text-[10px] font-semibold text-white"
+                            style={{ backgroundColor: l.color }}
+                          >
+                            {l.shortName}
+                          </span>
+                        ))}
+                        {g.lines.length > 4 && (
+                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            +{g.lines.length - 4}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </button>
                 </li>
-              ))
-            )}
-          </ul>
-        </div>
-      )}
+              );
+            })
+          )}
+        </ul>
+      </div>
     </div>
   );
 };
@@ -228,6 +407,7 @@ export const RouteSelector: React.FC<RouteSelectorProps> = ({
   onToggleFavoriteCurrent,
 }) => {
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
 
   const destOption = useMemo(
     () => STATION_GROUPS.find((g) => g.groupId === destinationGroupId),
@@ -341,12 +521,12 @@ export const RouteSelector: React.FC<RouteSelectorProps> = ({
       </div>
 
       {/* 乗車駅 / 反転 / 降車駅（モバイルも1行横並び） */}
-      <div className="relative grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:flex sm:items-end sm:gap-2.5">
-        <StationSearchInput
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:flex sm:items-end sm:gap-2.5">
+        <StationTriggerButton
           label="乗車駅"
           dotColorClass="bg-emerald-500"
           selectedGroupId={originGroupId}
-          onSelect={onChangeOrigin}
+          onClick={() => setPickerTarget('origin')}
         />
 
         <div className="pb-1.5 sm:pb-1">
@@ -361,11 +541,11 @@ export const RouteSelector: React.FC<RouteSelectorProps> = ({
           </button>
         </div>
 
-        <StationSearchInput
+        <StationTriggerButton
           label="降車駅"
           dotColorClass="bg-rose-500"
           selectedGroupId={destinationGroupId}
-          onSelect={onChangeDestination}
+          onClick={() => setPickerTarget('destination')}
         />
 
         <button
@@ -477,6 +657,19 @@ export const RouteSelector: React.FC<RouteSelectorProps> = ({
           </div>
         )}
       </div>
+
+      {/* 専用駅検索モーダル（モバイルはフルスクリーン上詰めでキーボード干渉なし） */}
+      {pickerTarget && (
+        <StationPickerModal
+          target={pickerTarget}
+          selectedGroupId={pickerTarget === 'origin' ? originGroupId : destinationGroupId}
+          onSelect={(gid) => {
+            if (pickerTarget === 'origin') onChangeOrigin(gid);
+            else onChangeDestination(gid);
+          }}
+          onClose={() => setPickerTarget(null)}
+        />
+      )}
     </section>
   );
 };
