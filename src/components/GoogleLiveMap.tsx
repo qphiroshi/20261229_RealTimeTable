@@ -90,6 +90,8 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = ({
   const labelOverlaysRef = useRef<GOverlayView[]>([]);
   const infoWindowRef = useRef<GInfoWindow | null>(null);
   const trainOverlayRef = useRef<(GOverlayView & { setPosition: (lat: number, lng: number) => void }) | null>(null);
+  const delayRef = useRef(liveState.delaySec);
+  useEffect(() => { delayRef.current = liveState.delaySec; }, [liveState.delaySec]);
   const timelineRef = useRef<TimelineStationEntry[]>(timeline);
 
   const [loading, setLoading] = useState(true);
@@ -274,8 +276,8 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = ({
 
       marker.addListener('click', () => {
         const displaySec = isStop
-          ? (isOrigin ? entry.scheduledDepartureSec : entry.scheduledArrivalSec) + liveState.delaySec
-          : estimatedPassSec + liveState.delaySec;
+          ? (isOrigin ? entry.scheduledDepartureSec : entry.scheduledArrivalSec) + delayRef.current
+          : estimatedPassSec + delayRef.current;
         const kindLabel = isOrigin ? '乗車駅' : isDestination ? '降車駅' : isStop ? '停車駅' : '通過駅（推定）';
         infoWindowRef.current?.setContent(
           `<div style="color:#0f172a;font-size:12px;line-height:1.4;">
@@ -305,8 +307,6 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = ({
     });
 
     map.fitBounds(bounds, { top: 44, right: 56, bottom: 52, left: 48 });
-    // liveState.delaySec はクリック時参照のみのため描画再実行トリガから除外
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeline, lineColor, loading]);
 
   // 現在地列車マーカーのリアルタイム更新

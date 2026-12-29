@@ -19,6 +19,7 @@ interface HeaderBarProps {
   simSpeed: number;
   serviceType: ServiceType;
   hasOdptLive: boolean;
+  manualDay: boolean;
   gtfsLoaded?: boolean;
   theme: 'dark' | 'light';
   onToggleServiceType: () => void;
@@ -42,6 +43,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   simSpeed,
   serviceType,
   hasOdptLive,
+  manualDay,
   gtfsLoaded = false,
   theme,
   onToggleServiceType,
@@ -55,12 +57,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [mobileSimOpen, setMobileSimOpen] = useState(false);
 
   const badgeLabelDesktop = hasOdptLive
-    ? 'ODPT接続中'
+    ? '都営・列車位置受信中'
     : gtfsLoaded
       ? '都営4路線 公式ダイヤ'
       : '目安ダイヤ';
   const badgeLabelMobile = hasOdptLive
-    ? 'ODPT'
+    ? '都営LIVE'
     : gtfsLoaded
       ? '都営公式'
       : '目安';
@@ -111,9 +113,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={onToggleServiceType}
             className="rounded-lg border border-slate-300 bg-slate-100 px-1.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 sm:px-2 sm:py-1.5 sm:text-xs"
-            title="平日ダイヤと土休日ダイヤを切替"
+            title={manualDay ? "自動判定に戻す" : "平日ダイヤと土休日ダイヤを切替"}
           >
-            {serviceType === 'weekday' ? '平日' : '土休日'}
+            {serviceType === 'weekday' ? '平日' : '土休日'}{manualDay && '＊'}
           </button>
 
           {/* モバイル専用 時刻テスト開閉トグル */}

@@ -93,6 +93,9 @@ export interface TrainTrip {
   stops: TripStop[];
   serviceType: ServiceType;
   odptTrainNumber?: string;
+  // 候補検索用に遅延を反映した便でも、乗車後は元の時刻に最新の遅延を加算する。
+  scheduledStops?: TripStop[];
+  liveDelaySec?: number;
   timetableSource?: TimetableSource;
 }
 
@@ -131,6 +134,8 @@ export interface UserCrowdLog {
 }
 
 export interface RealtimeTrainPosition {
+  tripId?: string;
+  expiresAt?: number;
   trainNumber: string;
   lineId: string;
   fromStationId: string;
@@ -141,6 +146,7 @@ export interface RealtimeTrainPosition {
 }
 
 export interface OdptServiceAlert {
+  expiresAt?: number;
   lineId: string;
   operator: OperatorId;
   status: string;

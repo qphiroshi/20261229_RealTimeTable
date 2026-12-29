@@ -372,7 +372,8 @@ export const LiveMap: React.FC<LiveMapProps> = ({
         <div className="pointer-events-none absolute right-2.5 top-2.5 z-[400] flex max-w-[78%] flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-semibold text-slate-100 backdrop-blur-sm">
           <span className="inline-flex items-center gap-1">
             <span className="h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-white/80" />
-            現在地
+            {liveState.source === 'odpt' && liveState.status === 'running' ? '駅間の中点' :
+              liveState.source === 'schedule' ? 'ダイヤ推定' : '現在地'}
           </span>
           <span className="inline-flex items-center gap-1">
             <span

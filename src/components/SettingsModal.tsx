@@ -115,7 +115,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ODPT アクセストークン（任意・無料）
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-              未設定でも内蔵ダイヤ＋GPS推定で全機能が動作します。公共交通オープンデータセンターで無料登録してトークンを入力すると、東京メトロ・都営地下鉄の公式在線位置・運行情報と自動連携します。
+              都営地下鉄の列車位置・遅延・運行情報は入力不要です。東京メトロの公式ダイヤと運行情報を取得する場合にトークンを入力してください。
             </p>
             <a
               href="https://developer.odpt.org/"

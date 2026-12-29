@@ -1,6 +1,8 @@
+import { resolveToeiPositions, toeiTrainNumber, type ToeiTrain } from './toeiRealtime';
 import { getTripsByLine } from '../data/timetableGenerator';
 import {
   Direction,
+  RealtimeTrainPosition,
   ServiceType,
   TimetableSource,
   TrainTrip,
@@ -129,6 +131,7 @@ function hydrateLineTuples(
     trips.push({
       tripId: `gtfs-${serviceType}-${lineId}-${tripId}`,
       trainNumber: tripId,
+      odptTrainNumber: toeiTrainNumber(tripId),
       lineId,
       direction,
       directionLabel: dirNum === 0 ? lineData.outboundLabel : lineData.inboundLabel,
@@ -170,6 +173,7 @@ export function resetRealTimetableStore(): void {
   gtfsTripsStore.holiday = {};
   odptTripsStore.weekday = {};
   odptTripsStore.holiday = {};
+  liveByTrip.clear();
   gtfsLoaded = false;
   gtfsFeedVersion = undefined;
   gtfsAttribution = undefined;
@@ -238,6 +242,43 @@ export function getLineTimetableSource(
   return 'estimated';
 }
 
+let liveByTrip = new Map<string, RealtimeTrainPosition>();
+
+export function matchToeiFeed(rows: ToeiTrain[], type: ServiceType, now: number) {
+  return resolveToeiPositions(rows, gtfsTripsStore[type], now);
+}
+
+export function livePositionFor(trip: TrainTrip) {
+  return liveByTrip.get(trip.tripId);
+}
+
+export function setLivePositions(positions: RealtimeTrainPosition[]) {
+  const next = new Map<string, RealtimeTrainPosition>();
+  for (const position of positions) {
+    if (position.tripId) next.set(position.tripId, position);
+  }
+  const changed = next.size !== liveByTrip.size ||
+    [...next].some(([key, p]) => {
+      const prev = liveByTrip.get(key);
+      return !prev || p.delaySec !== prev.delaySec || p.fromStationId !== prev.fromStationId ||
+        p.toStationId !== prev.toStationId;
+    });
+  liveByTrip = next;
+  if (changed) notifyListeners();
+}
+
+function applyDelay(trip: TrainTrip): TrainTrip {
+  const live = livePositionFor(trip);
+  if (!live) return trip;
+  const { delaySec } = live;
+  return {
+    ...trip, scheduledStops: trip.stops, liveDelaySec: delaySec,
+    stops: delaySec === 0 ? trip.stops : trip.stops.map(stop => ({
+      ...stop, arrivalSec: stop.arrivalSec + delaySec, departureSec: stop.departureSec + delaySec,
+    })),
+  };
+}
+
 // 優先順位: ① ODPT実ダイヤ → ② 都営GTFS実ダイヤ → ③ 内蔵目安ダイヤ
 export function getEffectiveTripsByLine(serviceType: ServiceType): Record<string, TrainTrip[]> {
   const cached = effectiveCache[serviceType];
@@ -249,7 +290,7 @@ export function getEffectiveTripsByLine(serviceType: ServiceType): Record<string
   const merged: Record<string, TrainTrip[]> = { ...estimated };
 
   for (const [lineId, trips] of Object.entries(gtfsTripsStore[serviceType])) {
-    if (trips.length > 0) merged[lineId] = trips;
+    if (trips.length > 0) merged[lineId] = trips.map(applyDelay);
   }
   for (const [lineId, trips] of Object.entries(odptTripsStore[serviceType])) {
     if (trips.length > 0) merged[lineId] = trips;

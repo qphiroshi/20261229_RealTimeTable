@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Clock, Info } from 'lucide-react';
 import { CandidateList } from './components/CandidateList';
 import { CarGuidanceEditorModal } from './components/CarGuidanceEditorModal';
@@ -7,7 +7,7 @@ import { LiveTrainDetail } from './components/LiveTrainDetail';
 import { RouteSelector } from './components/RouteSelector';
 import { SettingsModal } from './components/SettingsModal';
 import { getTimeSlot, resolveCarGuidance } from './data/carGuidanceData';
-import { STATION_GROUPS } from './data/tokyoNetwork';
+import { LINE_BY_ID, STATION_GROUPS } from './data/tokyoNetwork';
 import { detectLikelyBoarding } from './engine/liveTracker';
 import { findRealtimeJourneys, replaceLegTripInCandidate } from './engine/routePlanner';
 import {
@@ -20,6 +20,8 @@ import {
   clearOdptTimetables,
   getRealTimetableMeta,
   loadToeiGtfsTimetable,
+  matchToeiFeed,
+  setLivePositions,
   setOdptLineTimetables,
   subscribeRealTimetable,
 } from './services/realTimetableStore';
@@ -43,10 +45,9 @@ import {
   LegTrainOption,
   OdptServiceAlert,
   RealtimeTrainPosition,
-  ServiceType,
   UserCrowdLog,
 } from './types/transit';
-import { formatTimeHMS, getNowSecOfDay, getTodayServiceType, normalizeSecOfDay } from './utils/time';
+import { formatTimeHMS, normalizeSecOfDay, serviceClock } from './utils/time';
 
 export const App: React.FC = () => {
   // ユーザー設定・お気に入り・カスタム車両ガイド・混雑ログ
@@ -62,10 +63,15 @@ export const App: React.FC = () => {
   const [destinationGroupId, setDestinationGroupId] = useState('meguro');
   const [preferredExitId, setPreferredExitId] = useState<string | undefined>('meguro-central');
   const [subwayOnly, setSubwayOnly] = useState(false);
-  const [serviceType, setServiceType] = useState<ServiceType>(() => getTodayServiceType());
+  const [alternateDay, setAlternateDay] = useState<string | null>(null);
 
   // 時刻管理（実時刻モード / テスト用シミュレーションモード）
-  const [realSec, setRealSec] = useState<number>(() => getNowSecOfDay());
+  const [now, setNow] = useState(Date.now);
+  const clock = serviceClock(new Date(now));
+  const manualDay = alternateDay === clock.key;
+  const serviceType = manualDay
+    ? (clock.serviceType === 'weekday' ? 'holiday' : 'weekday')
+    : clock.serviceType;
   const [isSimulating, setIsSimulating] = useState(false);
   const [simSec, setSimSec] = useState<number>(() => 8 * 3600 + 5 * 60);
   const [simSpeed, setSimSpeed] = useState(1);
@@ -79,11 +85,23 @@ export const App: React.FC = () => {
   // GPS & ODPT リアルタイム連携 & 公式ダイヤ読込状態
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsCoord, setGpsCoord] = useState<GpsCoordinate | null>(null);
-  const [odptPositions, setOdptPositions] = useState<RealtimeTrainPosition[]>([]);
-  const [odptAlerts, setOdptAlerts] = useState<OdptServiceAlert[]>([]);
+  const [positions, setPositions] = useState<RealtimeTrainPosition[]>([]);
+  const [metroAlerts, setMetroAlerts] = useState<OdptServiceAlert[]>([]);
+  const [toeiAlerts, setToeiAlerts] = useState<OdptServiceAlert[]>([]);
   const [timetableMeta, setTimetableMeta] = useState(() => getRealTimetableMeta());
 
-  const currentSec = isSimulating ? simSec : realSec;
+  const currentSec = isSimulating ? simSec : clock.seconds;
+  const liveEnabled = !isSimulating && !manualDay;
+  const validPositions = useMemo(() => positions.filter(p =>
+    serviceClock(new Date(p.updatedAt)).key === clock.key), [positions, clock.key]);
+  const odptPositions = useMemo(() => {
+    if (!liveEnabled) return [];
+    if (validPositions.every(p => (p.expiresAt ?? 0) > now)) return validPositions;
+    return validPositions.filter(p => (p.expiresAt ?? 0) > now);
+  }, [validPositions, liveEnabled, now]);
+
+  // 検索用の発着時刻と詳細表示の位置を同じ配信スナップショットに揃える。
+  useLayoutEffect(() => { setLivePositions(odptPositions); }, [odptPositions]);
   const odptConfigured = hasOdptToken(settings.odptToken);
 
   // 都営地下鉄4路線 公式GTFSダイヤをアプリ起動時に読込
@@ -113,45 +131,60 @@ export const App: React.FC = () => {
           setSimSec((prev) => normalizeSecOfDay(prev + simSpeed));
         }
       } else {
-        setRealSec(getNowSecOfDay());
+        setNow(Date.now());
       }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [isSimulating, simSpeed]);
 
-  // ODPT トークン設定時は 30秒おきに在線位置・運行情報を取得＋メトロ公式ダイヤを取得
+  // 表示中のみ30秒ごとに取得。再表示直後にも更新し、失敗時はダイヤ推定へ戻す。
+  useEffect(() => {
+    if (!liveEnabled) {
+      setPositions([]);
+      setToeiAlerts([]);
+      setMetroAlerts([]);
+      return;
+    }
+    let sequence = 0;
+    const poll = () => {
+      if (document.hidden) return;
+      const id = ++sequence;
+      setNow(Date.now());
+      if (timetableMeta.gtfsLoaded) {
+        fetchOdptTrainPositions().then(rows => {
+          if (sequence === id) setPositions(matchToeiFeed(rows, serviceType, Date.now()));
+        });
+      }
+      fetchOdptServiceAlerts('Toei').then(rows => {
+        if (sequence === id) setToeiAlerts(rows);
+      });
+      if (odptConfigured) {
+        fetchOdptServiceAlerts('TokyoMetro', settings.odptToken, settings.odptProxyUrl).then(rows => {
+          if (sequence === id) setMetroAlerts(rows);
+        });
+      } else setMetroAlerts([]);
+    };
+    const timer = window.setTimeout(poll, 0);
+    const interval = window.setInterval(poll, 30000);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      sequence++;
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [liveEnabled, clock.key, serviceType, timetableMeta.gtfsLoaded, odptConfigured, settings.odptToken, settings.odptProxyUrl]);
+
   useEffect(() => {
     if (!odptConfigured) {
-      setOdptPositions([]);
-      setOdptAlerts([]);
       clearOdptTimetables();
       return;
     }
-
     let cancelled = false;
-    fetchOdptMetroTimetables(settings.odptToken, settings.odptProxyUrl, serviceType).then(
-      (metroTrips) => {
-        if (!cancelled) setOdptLineTimetables(serviceType, metroTrips);
-      },
-    );
-
-    const poll = async () => {
-      const [positions, alerts] = await Promise.all([
-        fetchOdptTrainPositions(settings.odptToken, settings.odptProxyUrl),
-        fetchOdptServiceAlerts(settings.odptToken, settings.odptProxyUrl),
-      ]);
-      if (!cancelled) {
-        setOdptPositions(positions);
-        setOdptAlerts(alerts);
-      }
-    };
-
-    poll();
-    const id = window.setInterval(poll, 30_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
+    fetchOdptMetroTimetables(settings.odptToken, settings.odptProxyUrl, serviceType).then(trips => {
+      if (!cancelled) setOdptLineTimetables(serviceType, trips);
+    });
+    return () => { cancelled = true; };
   }, [odptConfigured, settings.odptToken, settings.odptProxyUrl, serviceType]);
 
   // GPS 監視（ユーザーが「GPS連動ON」にしたときだけ取得）
@@ -223,6 +256,7 @@ export const App: React.FC = () => {
       originGroupId,
       destinationGroupId,
       currentTimeSec: currentSec - 90,
+      includeDeparted: true,
       serviceType,
       walkOffsetMin: 0,
       subwayOnly,
@@ -250,10 +284,8 @@ export const App: React.FC = () => {
   ]);
 
   // 遅延・運行支障のあるODPT運行情報のみ抽出
-  const activeAlerts = useMemo(
-    () => odptAlerts.filter((a) => a.status && !a.status.includes('平常')),
-    [odptAlerts],
-  );
+  const activeAlerts = liveEnabled
+    ? [...toeiAlerts, ...metroAlerts].filter(a => (a.expiresAt ?? 0) > now) : [];
 
   const handleSaveSettings = (next: AppSettings) => {
     setSettings(next);
@@ -436,10 +468,11 @@ export const App: React.FC = () => {
         isSimulating={isSimulating}
         simSpeed={simSpeed}
         serviceType={serviceType}
-        hasOdptLive={odptConfigured && odptPositions.length > 0}
+        hasOdptLive={odptPositions.length > 0}
+        manualDay={manualDay}
         gtfsLoaded={timetableMeta.gtfsLoaded}
         theme={settings.theme}
-        onToggleServiceType={() => setServiceType((s) => (s === 'weekday' ? 'holiday' : 'weekday'))}
+        onToggleServiceType={() => setAlternateDay(manualDay ? null : clock.key)}
         onStartSimAtSec={(sec) => {
           setSimSec(sec);
           setIsSimulating(true);
@@ -448,7 +481,7 @@ export const App: React.FC = () => {
         onResetToRealTime={() => {
           setIsSimulating(false);
           setSimSpeed(1);
-          setRealSec(getNowSecOfDay());
+          setNow(Date.now());
         }}
         onToggleTheme={() =>
           handleSaveSettings({ ...settings, theme: settings.theme === 'dark' ? 'light' : 'dark' })
@@ -458,6 +491,12 @@ export const App: React.FC = () => {
       />
 
       <main className="mx-auto max-w-6xl space-y-2.5 px-2.5 py-2.5 sm:space-y-4 sm:px-5 sm:py-5">
+        {manualDay && (
+          <button type="button" onClick={() => setAlternateDay(null)}
+            className="w-full rounded-lg bg-amber-100 p-2 text-xs font-bold text-amber-900">
+            ダイヤを手動選択中・列車位置の取得を停止中　自動に戻す
+          </button>
+        )}
         {/* ODPT運行支障アラート（存在する場合のみ表示） */}
         {activeAlerts.length > 0 && (
           <div className="space-y-1.5 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
@@ -465,7 +504,7 @@ export const App: React.FC = () => {
               <div key={alert.lineId} className="flex items-start gap-2 text-rose-700 dark:text-rose-200">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
-                  <span className="font-bold">[{alert.status}]</span> {alert.text}
+                  <span className="font-bold">[{LINE_BY_ID[alert.lineId].shortName}・{alert.status}]</span> {alert.text}
                 </div>
               </div>
             ))}
@@ -575,8 +614,12 @@ export const App: React.FC = () => {
                 {timetableMeta.gtfsLoaded
                   ? `都営地下鉄4路線（大江戸・三田・浅草・新宿）は東京都交通局公式 GTFS ダイヤ（版 ${timetableMeta.gtfsFeedVersion ?? ''}・出典：東京都交通局・公共交通オープンデータ協議会 CC BY 4.0）を使用中です。`
                   : '都営地下鉄 GTFS データを読み込み中／未取得のため目安ダイヤを使用しています。'}
+                <p>都営の列車位置・遅延は東京都交通局の
+                  <a className="underline" href="https://ckan.odpt.org/dataset/r_train_location-toei">ODPT公開データ</a>
+                  （<a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）を加工。
+                  照合できない便はダイヤから推定します。</p>
                 {odptConfigured
-                  ? ' ODPT設定済み：東京メトロの公式ダイヤ・在線位置にも接続しています。'
+                  ? ' 東京メトロは公式ダイヤを取得できた場合に使用します。'
                   : ' 東京メトロ9路線（ODPTトークン未設定時）・JR・西武・小田急・江ノ電は実在駅と所要時間に基づく「目安ダイヤ」として表示します。'}
               </div>
             </footer>

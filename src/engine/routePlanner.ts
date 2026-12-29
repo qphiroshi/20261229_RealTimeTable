@@ -3,6 +3,7 @@ import { LINE_BY_ID, OPERATORS, STATION_BY_ID, STATIONS, TRANSFER_LINKS_FROM } f
 import {
   getEffectiveTripsByLine,
   getRealTimetableVersion,
+  livePositionFor,
 } from '../services/realTimetableStore';
 import {
   CarGuidance,
@@ -26,6 +27,7 @@ export interface RouteSearchParams {
   currentTimeSec: number;
   serviceType: ServiceType;
   walkOffsetMin?: number;
+  includeDeparted?: boolean;
   subwayOnly?: boolean;
   maxCandidates?: number;
   preferredExitId?: string;
@@ -304,6 +306,7 @@ function findTripsForHop(
   earliestDepartureSec: number,
   serviceType: ServiceType,
   limit: number,
+  includeDeparted = false,
 ): { trip: TrainTrip; boardStopIndex: number; alightStopIndex: number }[] {
   const entries = getStationDepartures(serviceType, lineId, boardStationId);
   if (entries.length === 0) return [];
@@ -313,6 +316,13 @@ function findTripsForHop(
 
   for (let i = startIdx; i < entries.length; i++) {
     const entry = entries[i];
+    const live = livePositionFor(entry.trip);
+    if (!includeDeparted && live) {
+      const ids = LINE_BY_ID[lineId].stationIds;
+      const distance = ids.indexOf(live.fromStationId) - ids.indexOf(boardStationId);
+      if ((entry.trip.direction === 'outbound' ? distance : -distance) > 0 ||
+          (distance === 0 && live.toStationId)) continue;
+    }
     const alightIdx = entry.stopIndexMap.get(alightStationId);
     if (alightIdx === undefined || alightIdx <= entry.boardStopIndex) continue;
 
@@ -434,6 +444,7 @@ export function findRealtimeJourneys(params: RouteSearchParams): JourneyCandidat
       earliestBoardSec,
       serviceType,
       6,
+      params.includeDeparted,
     );
 
     for (const m0 of firstMatches) {

@@ -156,9 +156,16 @@ export function computeLiveTrainState(params: {
   const remainingMinutes = Math.ceil(remainingSec / 60);
 
   // ① ODPT 公式在線位置がマッチする場合
+  let approaching = false;
+  let passedDestination = false;
   if (odptPosition) {
     const fromIdx = timeline.findIndex((t) => t.station.id === odptPosition.fromStationId);
-    if (fromIdx !== -1) {
+    const ids = leg.line.stationIds;
+    const sign = leg.trip.direction === 'outbound' ? 1 : -1;
+    const at = ids.indexOf(odptPosition.fromStationId);
+    approaching = at >= 0 && sign * (at - ids.indexOf(origin.station.id)) < 0;
+    passedDestination = at >= 0 && sign * (at - ids.indexOf(dest.station.id)) >= 0;
+    if (fromIdx !== -1 && !passedDestination) {
       const fromEntry = timeline[fromIdx];
       const toIdx = odptPosition.toStationId
         ? timeline.findIndex((t) => t.station.id === odptPosition.toStationId)
@@ -169,14 +176,13 @@ export function computeLiveTrainState(params: {
       const lat = isStopped ? fromEntry.station.lat : (fromEntry.station.lat + toEntry.station.lat) / 2;
       const lng = isStopped ? fromEntry.station.lng : (fromEntry.station.lng + toEntry.station.lng) / 2;
 
-      const remainingStopsCount = timeline
-        .slice(fromIdx + (isStopped ? 1 : 1))
-        .filter((t) => t.isStop).length;
+      const remainingStopsCount = timeline.slice(fromIdx + 1).filter((t) => t.isStop).length;
+      const boarding = isStopped && fromIdx === 0;
 
       return {
         effectiveSec,
         delaySec,
-        status: isStopped ? 'stopped' : 'running',
+        status: boarding ? 'before_boarding' : isStopped ? 'stopped' : 'running',
         currentStation: fromEntry.station,
         fromStation: fromEntry.station,
         toStation: toEntry?.station ?? null,
@@ -185,7 +191,7 @@ export function computeLiveTrainState(params: {
         headlineText: isStopped
           ? `${fromEntry.station.name} 停車中`
           : `${fromEntry.station.name} ▶ ${toEntry!.station.name} の間を走行中`,
-        subText: `ODPTリアルタイム在線データ取得済み${delaySec > 0 ? `（約${Math.round(delaySec / 60)}分遅れ）` : '（平常運転）'}`,
+        subText: isStopped ? '都営の列車位置情報' : '都営の列車位置情報。地図上の位置は駅間の中点です。',
         lat,
         lng,
         arrivalScheduledSec,
@@ -241,7 +247,7 @@ export function computeLiveTrainState(params: {
   }
 
   // ③ 時刻表ベースの秒単位スムーズ補間（地下鉄・GPS未取得時の標準）
-  if (effectiveSec < origin.scheduledDepartureSec) {
+  if (approaching || (!passedDestination && effectiveSec < origin.scheduledDepartureSec)) {
     const secToDep = Math.max(0, origin.scheduledDepartureSec + delaySec - nowSec);
     return {
       effectiveSec,
@@ -266,7 +272,7 @@ export function computeLiveTrainState(params: {
     };
   }
 
-  if (effectiveSec >= dest.scheduledArrivalSec) {
+  if (passedDestination || effectiveSec >= dest.scheduledArrivalSec) {
     return {
       effectiveSec,
       delaySec,
@@ -286,7 +292,7 @@ export function computeLiveTrainState(params: {
       remainingMinutes: 0,
       remainingStopsCount: 0,
       remainingAllStationsCount: 0,
-      source: 'schedule',
+      source: passedDestination ? 'odpt' : 'schedule',
     };
   }
 

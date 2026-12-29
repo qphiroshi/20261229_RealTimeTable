@@ -71,9 +71,13 @@ npm run build
 
 ---
 
+## 運転日とダイヤの切り替え
+
+日本時間の午前3時に運転日を切り替えます。土日、12月30日〜1月3日、都営GTFSの運転日例外を全路線共通の初期値に使います。2026年の収録期間前は[内閣府の祝日一覧](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html)で補完しています。各社独自の臨時ダイヤは対象外です。画面上部でダイヤを手動変更した場合と時刻テスト中は、実際の列車情報を混ぜません。
+
 ## 都営地下鉄 公式 GTFS ダイヤの更新方法
 
-東京都交通局が公開している認証不要の公式 GTFS（`Toei-Train-GTFS.zip`）から `public/data/toei-gtfs-timetable.json` を生成します。
+東京都交通局が公開している認証不要の公式 GTFS（`Toei-Train-GTFS.zip`）から `public/data/toei-gtfs-timetable.json` と運転日例外表 `src/data/toeiCalendar.json` を生成します。収録期限（現行版は2027年12月31日）までに更新してください。
 
 ```powershell
 # キャッシュ済ZIPを使って変換（高速）
@@ -89,7 +93,8 @@ node scripts/build-toei-gtfs.mjs --force
 
 ## ODPTトークン / Googleマップ API キーの設定（任意・無料枠あり）
 
-- **ODPT（公共交通オープンデータセンター）**: 無料登録して発行したアクセストークンを右上「設定」に入力すると、東京メトロ全9路線の公式ダイヤ（`odpt:TrainTimetable`）と都営・メトロのリアルタイム在線情報・運行情報（`odpt:Train` / `odpt:TrainInformation`）に自動接続します。
+- **都営地下鉄** はトークン不要です。表示中は30秒ごとに東京都交通局の列車位置・遅延・運行情報を受信します。出典は[東京都交通局・公共交通オープンデータ協議会](https://ckan.odpt.org/dataset/r_train_location-toei)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。駅ID・列車番号を変換し、遅延を加味して候補と到着見込みを計算します。駅間のマーカーは中点です。照合不能・通信失敗・有効期限切れ・配信から2分経過時はダイヤ推定に戻ります。
+- **東京メトロ** はODPTトークンを設定すると公式ダイヤ・運行情報を取得します。都営の公開APIにトークンは送りません。
 - **Googleマップ連携**: Google Cloud Console で **Maps JavaScript API** を有効化してキーを作成し、HTTPリファラ制限と月間上限（Dynamic Maps は月10,000回まで無料）を設定のうえ「設定」に入力してください。キーはブラウザ内（LocalStorage）のみに保存され、JSONバックアップ書き出しには含まれません。
 
 ---

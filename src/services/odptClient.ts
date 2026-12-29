@@ -2,40 +2,37 @@ import { LINE_BY_ID, LINES, STATION_BY_ID } from '../data/tokyoNetwork';
 import {
   Direction,
   OdptServiceAlert,
-  OperatorId,
-  RealtimeTrainPosition,
   ServiceType,
   TrainTrip,
   TrainType,
   TripStop,
 } from '../types/transit';
 
-// ODPT（公共交通オープンデータセンター）API クライアント
-// アクセストークン未設定時はネットワークアクセスせず、内蔵ダイヤ＋GPS推定へシームレスにフォールバックする
+import { feedTime, type FeedTime, type ToeiTrain } from './toeiRealtime';
 
-interface OdptTrainRaw {
-  'owl:sameAs'?: string;
-  'odpt:operator'?: string;
-  'odpt:railway'?: string;
-  'odpt:trainNumber'?: string;
-  'odpt:fromStation'?: string;
-  'odpt:toStation'?: string | null;
-  'odpt:delay'?: number;
-  'dc:date'?: string;
-}
-
-interface OdptTrainInfoRaw {
+interface OdptTrainInfoRaw extends FeedTime {
   'odpt:operator'?: string;
   'odpt:railway'?: string;
   'odpt:trainInformationStatus'?: { ja?: string };
   'odpt:trainInformationText'?: { ja?: string };
-  'dc:date'?: string;
 }
 
-const CACHE_TTL_MS = 30_000;
+const PUBLIC_TOEI = 'https://api-public.odpt.org/api/v4/odpt:';
 
-let trainCache: { timestamp: number; data: RealtimeTrainPosition[] } | null = null;
-let alertCache: { timestamp: number; data: OdptServiceAlert[] } | null = null;
+async function fetchRows<T>(url: string): Promise<T[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data.filter(item => item && typeof item === 'object') : [];
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 function buildBaseUrl(proxyUrl?: string): string {
   if (proxyUrl && proxyUrl.trim()) {
@@ -62,93 +59,32 @@ const RAILWAY_ID_TO_LOCAL = new Map<string, string>(
   LINES.filter((l) => l.odptRailwayId).map((l) => [l.odptRailwayId!, l.id]),
 );
 
-const OPERATOR_URI_TO_ID: Record<string, OperatorId> = {
-  'odpt.Operator:Toei': 'Toei',
-  'odpt.Operator:TokyoMetro': 'TokyoMetro',
-};
-
-export async function fetchOdptTrainPositions(
-  userToken?: string,
-  proxyUrl?: string,
-): Promise<RealtimeTrainPosition[]> {
-  const token = getEffectiveToken(userToken);
-  if (!token) return [];
-
-  if (trainCache && Date.now() - trainCache.timestamp < CACHE_TTL_MS) {
-    return trainCache.data;
-  }
-
-  const baseUrl = buildBaseUrl(proxyUrl);
-  const operators = ['odpt.Operator:Toei', 'odpt.Operator:TokyoMetro'];
-  const positions: RealtimeTrainPosition[] = [];
-
-  for (const op of operators) {
-    try {
-      const url = `${baseUrl}/api/v4/odpt:Train?odpt:operator=${encodeURIComponent(op)}&acl:consumerKey=${encodeURIComponent(token)}`;
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const items = (await res.json()) as OdptTrainRaw[];
-      for (const item of items) {
-        const localLineId = item['odpt:railway'] ? RAILWAY_ID_TO_LOCAL.get(item['odpt:railway']) : undefined;
-        if (!localLineId || !item['odpt:trainNumber'] || !item['odpt:fromStation']) continue;
-        positions.push({
-          trainNumber: item['odpt:trainNumber'],
-          lineId: localLineId,
-          fromStationId: item['odpt:fromStation'],
-          toStationId: item['odpt:toStation'] ?? null,
-          delaySec: item['odpt:delay'] ?? 0,
-          source: 'odpt',
-          updatedAt: Date.now(),
-        });
-      }
-    } catch (err) {
-      console.warn('ODPT 在線情報取得エラー（内蔵推定へフォールバック）:', err);
-    }
-  }
-
-  trainCache = { timestamp: Date.now(), data: positions };
-  return positions;
+// 都営は認証不要の専用エンドポイントを使い、利用者のトークンは送らない。
+export function fetchOdptTrainPositions(): Promise<ToeiTrain[]> {
+  return fetchRows(PUBLIC_TOEI + 'Train?odpt:operator=odpt.Operator:Toei');
 }
 
 export async function fetchOdptServiceAlerts(
-  userToken?: string,
-  proxyUrl?: string,
+  operator: 'Toei' | 'TokyoMetro', userToken?: string, proxyUrl?: string,
 ): Promise<OdptServiceAlert[]> {
   const token = getEffectiveToken(userToken);
-  if (!token) return [];
-
-  if (alertCache && Date.now() - alertCache.timestamp < CACHE_TTL_MS) {
-    return alertCache.data;
-  }
-
-  const baseUrl = buildBaseUrl(proxyUrl);
-  const operators = ['odpt.Operator:Toei', 'odpt.Operator:TokyoMetro'];
+  if (operator !== 'Toei' && !token) return [];
+  const url = operator === 'Toei'
+    ? PUBLIC_TOEI + 'TrainInformation?odpt:operator=odpt.Operator:Toei'
+    : buildBaseUrl(proxyUrl) + '/api/v4/odpt:TrainInformation?odpt:operator=odpt.Operator:TokyoMetro&acl:consumerKey=' + encodeURIComponent(token);
+  const rows = await fetchRows<OdptTrainInfoRaw>(url);
   const alerts: OdptServiceAlert[] = [];
-
-  for (const op of operators) {
-    try {
-      const url = `${baseUrl}/api/v4/odpt:TrainInformation?odpt:operator=${encodeURIComponent(op)}&acl:consumerKey=${encodeURIComponent(token)}`;
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const items = (await res.json()) as OdptTrainInfoRaw[];
-      for (const item of items) {
-        const localLineId = item['odpt:railway'] ? RAILWAY_ID_TO_LOCAL.get(item['odpt:railway']) : undefined;
-        const operatorId = item['odpt:operator'] ? OPERATOR_URI_TO_ID[item['odpt:operator']] : undefined;
-        if (!localLineId || !operatorId) continue;
-        alerts.push({
-          lineId: localLineId,
-          operator: operatorId,
-          status: item['odpt:trainInformationStatus']?.ja ?? '平常運転',
-          text: item['odpt:trainInformationText']?.ja ?? '現在、平常通り運転しています。',
-          updatedAt: item['dc:date'] ?? new Date().toISOString(),
-        });
-      }
-    } catch (err) {
-      console.warn('ODPT 運行情報取得エラー:', err);
-    }
+  for (const row of rows) {
+    const lineId = RAILWAY_ID_TO_LOCAL.get(row['odpt:railway'] ?? '');
+    const time = feedTime(row, Date.now(), 5 * 60000);
+    if (!lineId || LINE_BY_ID[lineId].operator !== operator || !time) continue;
+    const text = row['odpt:trainInformationText']?.ja ?? '';
+    const status = row['odpt:trainInformationStatus']?.ja;
+    if (typeof text !== 'string' || (status != null && typeof status !== 'string')) continue;
+    if (status?.includes('平常') || (!status && (!text || /平常|遅延はありません|遅れはありません/.test(text)))) continue;
+    alerts.push({ lineId, operator, status: status || '運行情報', text,
+      updatedAt: new Date(time.updatedAt).toISOString(), expiresAt: time.expiresAt });
   }
-
-  alertCache = { timestamp: Date.now(), data: alerts };
   return alerts;
 }
 

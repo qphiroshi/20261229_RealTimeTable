@@ -217,12 +217,13 @@ async function main() {
   const force = process.argv.includes('--force');
   await ensureGtfsExtracted(force);
 
-  const [feedText, stopsText, calendarText, tripsText, stopTimesText] = await Promise.all([
+  const [feedText, stopsText, calendarText, tripsText, stopTimesText, exceptionsText] = await Promise.all([
     fs.readFile(path.join(EXTRACT_DIR, 'feed_info.txt'), 'utf8'),
     fs.readFile(path.join(EXTRACT_DIR, 'stops.txt'), 'utf8'),
     fs.readFile(path.join(EXTRACT_DIR, 'calendar.txt'), 'utf8'),
     fs.readFile(path.join(EXTRACT_DIR, 'trips.txt'), 'utf8'),
     fs.readFile(path.join(EXTRACT_DIR, 'stop_times.txt'), 'utf8'),
+    fs.readFile(path.join(EXTRACT_DIR, 'calendar_dates.txt'), 'utf8'),
   ]);
 
   const feedRows = parseCsv(feedText);
@@ -448,6 +449,19 @@ async function main() {
   await fs.mkdir(path.dirname(OUT_FILE), { recursive: true });
   const json = JSON.stringify(output);
   await fs.writeFile(OUT_FILE, json, 'utf8');
+
+  // 起動直後のダイヤ判定に使うため、大きな時刻表より先に読める形で同梱する。
+  const subwayServices = new Set(tripsRows.filter(r => ROUTE_TO_LINE_ID[r.route_id]).map(r => r.service_id));
+  const exceptions = {};
+  for (const row of parseCsv(exceptionsText)) {
+    if (!subwayServices.has(row.service_id) || row.exception_type !== '1') continue;
+    const type = serviceMap.get(row.service_id);
+    if (!type || (exceptions[row.date] && exceptions[row.date] !== type)) {
+      throw new Error('地下鉄の運転日区分を確認してください: ' + row.date);
+    }
+    exceptions[row.date] = type;
+  }
+  await fs.writeFile('src/data/toeiCalendar.json', JSON.stringify(exceptions, null, 2) + '\n');
 
   console.log('\n=== 都営GTFS 変換結果 ===');
   console.log(`feedVersion: ${output.feedVersion} (${output.validFrom} 〜 ${output.validTo})`);

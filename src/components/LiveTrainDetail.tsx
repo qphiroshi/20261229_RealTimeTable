@@ -18,6 +18,7 @@ import {
   TrainFront,
   Users,
 } from 'lucide-react';
+import { STATION_BY_ID } from '../data/tokyoNetwork';
 import { buildStationTimeline, computeLiveTrainState } from '../engine/liveTracker';
 import { findAlternativeTripsForLeg } from '../engine/routePlanner';
 import {
@@ -32,7 +33,7 @@ import {
   ServiceType,
   TransferJourneyLeg,
 } from '../types/transit';
-import { formatCountdown, formatTimeHM, formatTimeHMS } from '../utils/time';
+import { formatCountdown, formatDelay, formatTimeHM, formatTimeHMS, getNowSecOfDay } from '../utils/time';
 import { CarFormationBar } from './CarFormationBar';
 import { LiveMap } from './LiveMap';
 import { StationTimeline } from './StationTimeline';
@@ -94,8 +95,12 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
   onEditGuidance,
   onLogCrowd,
 }) => {
+  // 選択時の遅延を取り除き、最新の配信値だけを定刻に加算する。
   const railLegs = useMemo(
-    () => candidate.legs.filter((l): l is RailJourneyLeg => l.kind === 'rail'),
+    () => candidate.legs.filter((l): l is RailJourneyLeg => l.kind === 'rail').map(leg =>
+      leg.trip.scheduledStops
+        ? { ...leg, trip: { ...leg.trip, stops: leg.trip.scheduledStops } }
+        : leg),
     [candidate],
   );
   const transferLegs = useMemo(
@@ -122,15 +127,9 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
 
   const timeline = useMemo(() => buildStationTimeline(activeLeg), [activeLeg]);
 
-  const matchedOdpt = useMemo(
-    () =>
-      odptPositions.find(
-        (p) =>
-          p.lineId === activeLeg.line.id &&
-          (p.trainNumber === activeLeg.trip.trainNumber || p.trainNumber === activeLeg.trip.odptTrainNumber),
-      ) ?? null,
-    [odptPositions, activeLeg],
-  );
+  const positionFor = (leg: RailJourneyLeg) =>
+    odptPositions.find(p => p.tripId === leg.trip.tripId) ?? null;
+  const matchedOdpt = positionFor(activeLeg);
 
   const liveState = useMemo(
     () =>
@@ -158,7 +157,8 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
     liveState.status === 'stopped' ||
     liveState.status === 'arrived';
   const isArrived = liveState.status === 'arrived';
-  const finalArrivalEstSec = candidate.arrivalSec + manualDelaySec;
+  const finalArrivalEstSec = lastRailLeg.trip.stops[lastRailLeg.alightStopIndex].arrivalSec
+    + (positionFor(lastRailLeg)?.delaySec ?? 0) + manualDelaySec;
   const finalRemainingMin = Math.max(0, Math.ceil((finalArrivalEstSec - currentSec) / 60));
   const bestRec =
     activeLeg.carGuidance.recommendations.find((r) => r.priority === 'best') ??
@@ -172,9 +172,14 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
   const prevArrivalPlusWalkSec =
     prevRailLeg && prevTransferLeg
       ? prevRailLeg.trip.stops[prevRailLeg.alightStopIndex].arrivalSec +
-        prevTransferLeg.walkMinutes * 60 +
+        prevTransferLeg.walkMinutes * 60 + (positionFor(prevRailLeg)?.delaySec ?? 0) +
         manualDelaySec
       : undefined;
+
+  const nextLeg = railLegs[safeLegIdx + 1];
+  const connectionAtRisk = nextLeg && nextTransferLeg &&
+    liveState.arrivalEstimatedSec + nextTransferLeg.walkMinutes * 60 >
+      nextLeg.trip.stops[nextLeg.boardStopIndex].departureSec + (positionFor(nextLeg)?.delaySec ?? 0);
 
   const legTrainOptions = useMemo(
     () =>
@@ -186,7 +191,7 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
         countBefore: 2,
         countAfter: 5,
       }),
-    [activeLeg, currentSec, prevArrivalPlusWalkSec, serviceType],
+    [activeLeg, currentSec, prevArrivalPlusWalkSec, serviceType, odptPositions],
   );
 
   const hour = Math.floor(currentSec / 3600) % 24;
@@ -334,14 +339,34 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
                     : '目安ダイヤ'}
               </span>
               <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300 sm:px-2.5 sm:text-[11px]">
-                {liveState.source === 'odpt'
-                  ? 'ODPT在線'
+                {matchedOdpt
+                  ? '列車位置受信'
                   : liveState.source === 'gps'
                     ? 'GPS連動'
                     : 'ダイヤ推定'}
               </span>
             </div>
           </div>
+
+          {matchedOdpt && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <span>都営 {formatTimeHMS(getNowSecOfDay(new Date(matchedOdpt.updatedAt)))}更新</span>
+              <span className={matchedOdpt.delaySec > 0 ? 'text-rose-600 dark:text-rose-300' : ''}>
+                {formatDelay(matchedOdpt.delaySec)}
+              </span>
+              {liveState.status === 'before_boarding' && (
+                <span>{STATION_BY_ID[matchedOdpt.fromStationId].name}
+                  {matchedOdpt.toStationId ? ' → ' + STATION_BY_ID[matchedOdpt.toStationId].name : ' 停車中'}
+                </span>
+              )}
+              {liveState.source === 'odpt' && liveState.status === 'running' && <span>地図は駅間の中点</span>}
+            </div>
+          )}
+          {connectionAtRisk && (
+            <p className="mt-1 text-xs font-bold text-rose-600 dark:text-rose-300">
+              乗換時間が足りません。次の区間の便を選び直してください。
+            </p>
+          )}
 
           {/* ===== モバイル専用 ヒーローレイアウト（sm:hidden） ===== */}
           {!isDeparted ? (
@@ -536,7 +561,7 @@ export const LiveTrainDetail: React.FC<LiveTrainDetailProps> = ({
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       <span className="truncate">{liveState.fromStation.name}</span>
                       <span className="font-mono text-[10px] text-sky-600 dark:text-sky-300">
-                        {progressPct}%
+                        {liveState.source === 'odpt' ? '駅間' : progressPct + '%'}
                       </span>
                       <span className="truncate text-right">{liveState.toStation.name}</span>
                     </div>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, BellRing, Clock, Navigation, Repeat, Route, TrainFront } from 'lucide-react';
 import { CarGuidance, JourneyCandidate, RailJourneyLeg } from '../types/transit';
-import { formatCountdown, formatTimeHM } from '../utils/time';
+import { formatCountdown, formatDelay, formatTimeHM } from '../utils/time';
 import { CarFormationBar } from './CarFormationBar';
 
 interface CandidateListProps {
@@ -186,6 +186,15 @@ export const CandidateList: React.FC<CandidateListProps> = ({
                       </span>
                     </div>
                   </div>
+
+                  {railLegs.filter(leg => leg.trip.liveDelaySec !== undefined).map(leg => (
+                    <div key={leg.trip.tripId} className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                      {leg.line.shortName}・運行データ反映
+                      <span className={leg.trip.liveDelaySec ? 'ml-2 text-rose-600 dark:text-rose-300' : 'ml-2'}>
+                        {formatDelay(leg.trip.liveDelaySec!)}
+                      </span>
+                    </div>
+                  ))}
 
                   {/* 乗車駅時刻 → 降車駅時刻（大きく見やすく） */}
                   <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-2.5 py-2 dark:bg-slate-950/70 sm:gap-3 sm:px-3.5 sm:py-2.5">

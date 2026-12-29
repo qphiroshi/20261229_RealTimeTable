@@ -203,7 +203,7 @@ export const StationTimeline: React.FC<StationTimelineProps> = ({
               {isTrainInNextSegment && showNextLine && (
                 <div className="relative my-1 flex items-center gap-3 rounded-xl border border-sky-500/60 bg-sky-500/15 px-2 py-2 shadow-sm">
                   <div className="w-16 shrink-0 text-right font-mono text-[10px] font-bold text-sky-600 dark:text-sky-300">
-                    進捗 {Math.round(liveState.segmentProgress * 100)}%
+                    {liveState.source === 'odpt' ? '駅間走行中' : '進捗 ' + Math.round(liveState.segmentProgress * 100) + '%'}
                   </div>
                   <div className="relative flex w-7 shrink-0 items-center justify-center">
                     <span
@@ -214,14 +214,16 @@ export const StationTimeline: React.FC<StationTimelineProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-bold text-sky-700 dark:text-sky-200">
-                      現在地：{station.name} ▶ {timeline[idx + 1].station.name} の間
+                      現在地：{station.name} ▶ {liveState.toStation?.name ?? timeline[idx + 1].station.name} の間
                     </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-300/70 dark:bg-slate-800">
-                      <div
-                        className="h-full rounded-full bg-sky-500 transition-all duration-500"
-                        style={{ width: `${Math.max(6, Math.round(liveState.segmentProgress * 100))}%` }}
-                      />
-                    </div>
+                    {liveState.source !== 'odpt' && (
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-300/70 dark:bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-sky-500 transition-all duration-500"
+                          style={{ width: Math.max(6, Math.round(liveState.segmentProgress * 100)) + '%' }}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
